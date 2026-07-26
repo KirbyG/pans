@@ -1,0 +1,179 @@
+"""The inner surface: what crosses the boundary between us and a search engine.
+
+Descriptions are structured predicates over *named* columns. An interface
+speaking a particular engine's query dialect is that engine's interface under
+another name, and substituting the engine then means rewriting everything above
+it. See `docs/architecture.md`.
+"""
+
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from typing import Protocol
+
+import numpy as np
+
+
+@dataclass(frozen=True)
+class Literal:
+    """`lower <= column <= upper`, either bound optional.
+
+    Bounds are values occurring in the column, so the rendered SQL reproduces
+    exactly against the source table.
+    """
+
+    column: str
+    lower: float | None = None
+    upper: float | None = None
+
+    def columns(self) -> frozenset[str]:
+        return frozenset({self.column})
+
+    def mask(self, view: Mapping[str, np.ndarray]) -> np.ndarray:
+        values = view[self.column]
+        result = np.ones(len(values), dtype=bool)
+        if self.lower is not None:
+            result &= values >= self.lower
+        if self.upper is not None:
+            result &= values <= self.upper
+        return result & ~np.isnan(values)
+
+    def to_sql(self) -> str:
+        parts = []
+        if self.lower is not None:
+            parts.append(f"{self.column} >= {float(self.lower)!r}")
+        if self.upper is not None:
+            parts.append(f"{self.column} <= {float(self.upper)!r}")
+        return " AND ".join(parts) if parts else f"{self.column} IS NOT NULL"
+
+
+@dataclass(frozen=True)
+class Junction:
+    """`AND` or `OR` over two or more sub-descriptions."""
+
+    op: str
+    parts: tuple
+
+    def __post_init__(self):
+        if self.op not in ("AND", "OR"):
+            raise ValueError(f"op must be AND or OR, got {self.op!r}")
+        if len(self.parts) < 2:
+            raise ValueError("a junction needs at least two parts")
+
+    def columns(self) -> frozenset[str]:
+        return frozenset().union(*(part.columns() for part in self.parts))
+
+    def mask(self, view: Mapping[str, np.ndarray]) -> np.ndarray:
+        combine = np.logical_and if self.op == "AND" else np.logical_or
+        masks = [part.mask(view) for part in self.parts]
+        result = masks[0]
+        for other in masks[1:]:
+            result = combine(result, other)
+        return result
+
+    def to_sql(self) -> str:
+        rendered = [
+            f"({part.to_sql()})" if isinstance(part, Junction) else part.to_sql()
+            for part in self.parts
+        ]
+        return f" {self.op} ".join(rendered)
+
+
+Description = Literal | Junction
+
+
+@dataclass(frozen=True)
+class Redescription:
+    """Two descriptions covering nearly the same entities.
+
+    Extents are carried rather than recomputed: they are what the engine
+    actually found, and re-deriving them would hide a disagreement between the
+    engine's semantics and ours instead of surfacing it.
+    """
+
+    left: Description
+    right: Description
+    left_extent: np.ndarray
+    right_extent: np.ndarray
+
+    @property
+    def contingency(self) -> tuple[int, int, int, int]:
+        """`(left only, right only, both, neither)`."""
+        left, right = self.left_extent, self.right_extent
+        both = int((left & right).sum())
+        return (
+            int((left & ~right).sum()),
+            int((right & ~left).sum()),
+            both,
+            int((~left & ~right).sum()),
+        )
+
+    @property
+    def support(self) -> int:
+        """Entities covered by both descriptions."""
+        return int((self.left_extent & self.right_extent).sum())
+
+    @property
+    def jaccard(self) -> float:
+        union = int((self.left_extent | self.right_extent).sum())
+        return self.support / union if union else 0.0
+
+    def is_attribute_disjoint(self) -> bool:
+        """Whether the two sides share no column.
+
+        The condition that keeps a pair from being a restatement, and the one
+        that replaces a fixed view partition.
+        """
+        return not (self.left.columns() & self.right.columns())
+
+    def to_sql(self, table: str, key: str = "id") -> str:
+        left_only, right_only, both, _ = self.contingency
+        return "\n".join(
+            [
+                f"-- jaccard {self.jaccard:.4f} | support {self.support}"
+                f" | contingency {left_only}/{right_only}/{both}",
+                f"SELECT {key} FROM {table} WHERE {self.left.to_sql()};",
+                f"SELECT {key} FROM {table} WHERE {self.right.to_sql()};",
+            ]
+        )
+
+
+@dataclass(frozen=True)
+class MiningParameters:
+    """Search constraints meaningful to any engine.
+
+    Engine internals -- bucketing widths, candidate queue sizes -- are not
+    generalizable and belong in `engine_options`, passed through opaquely and
+    recorded. A job's record must hold what the engine *resolved*, including
+    defaults never supplied, since an unrecorded default can change results by
+    a large factor without appearing anywhere in the configuration.
+    """
+
+    min_support: float = 0.01
+    max_variables_left: int = 4
+    max_variables_right: int = 4
+    allow_negation: bool = False
+    engine_options: Mapping[str, str] = None
+
+    def __post_init__(self):
+        if self.min_support < 0:
+            raise ValueError("min_support cannot be negative")
+        object.__setattr__(self, "engine_options", dict(self.engine_options or {}))
+
+
+class Miner(Protocol):
+    """Whatever performs the search.
+
+    An external binary sits behind this as a subprocess; an in-process engine
+    sits behind it directly. Nothing above the boundary knows which.
+    """
+
+    def mine(
+        self,
+        left: Mapping[str, np.ndarray],
+        right: Mapping[str, np.ndarray],
+        parameters: MiningParameters,
+    ) -> Sequence[Redescription]: ...
+
+    def resolved_parameters(self) -> Mapping[str, str]:
+        """Every parameter the last run actually used, defaults included."""
+        ...

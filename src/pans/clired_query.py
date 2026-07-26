@@ -15,9 +15,13 @@ disagreement localizes to discretization, tie handling or missing values.
 """
 
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 import numpy as np
+
+from pans.mining import Description, Literal
+from pans.mining import Junction as NamedJunction
 
 TOKEN = re.compile(r"\s*(?:(?P<paren>[()&|])|(?P<var>v\d+)|(?P<num>-?\d+(?:\.\d+)?)|(?P<lt><))")
 
@@ -144,3 +148,26 @@ def _parse_bound(tokens):
 def evaluate(text: str, columns: list[np.ndarray]) -> np.ndarray:
     """Row mask for a query against positionally indexed columns."""
     return parse(text).mask(columns)
+
+
+def to_description(text: str, column_names: Sequence[str]) -> Description:
+    """Translate a query into a description over named columns.
+
+    `column_names` must be the *mineable* columns of the view, in the order
+    that produced the engine's input — narrower than the columns present, since
+    identifiers, disabled columns and coordinates take no position in the
+    numbering. Re-deriving this ordering independently is how findings get
+    attributed to the wrong variables while staying syntactically valid.
+    """
+
+    def convert(node):
+        if isinstance(node, Bound):
+            if not 0 <= node.index < len(column_names):
+                raise IndexError(f"v{node.index} outside the {len(column_names)} mineable columns")
+            return Literal(column_names[node.index], node.lower, node.upper)
+        return NamedJunction(
+            "AND" if node.op == "&" else "OR",
+            tuple(convert(part) for part in node.parts),
+        )
+
+    return convert(parse(text))

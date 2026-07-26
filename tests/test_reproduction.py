@@ -17,7 +17,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from pans.clired_query import evaluate
+from pans.clired_query import evaluate, to_description
 
 TRAITS = "IUCN_all-splits_nbspc3+_agg_rounded3.csv"
 BIO = "IUCN_all_nbspc3+_bio.csv"
@@ -101,3 +101,45 @@ def test_reported_accuracy_is_jaccard_of_the_two_extents(published):
         union = int((in_left | in_right).sum())
         jaccard = int((in_left & in_right).sum()) / union
         assert jaccard == pytest.approx(float(record["acc"]), abs=1e-6)
+
+
+TRAIT_NAMES = [
+    "MEAN_HYP:1",
+    "MEAN_HYP:2",
+    "MEAN_HYP:3",
+    "MEAN_FCT_HOD:1",
+    "MEAN_FCT_HOD:2",
+    "MEAN_FCT_HOD:3",
+    "MEAN_FCT_AL",
+    "MEAN_FCT_OL",
+    "MEAN_FCT_SF",
+    "MEAN_FCT_OT",
+    "MEAN_FCT_CM",
+]
+
+
+def test_translation_to_named_descriptions_preserves_every_extent(published):
+    """The adapter's risky half: positional vN resolved against column names.
+
+    A wrong mapping stays syntactically valid and numerically plausible, so it
+    is checked by extent rather than by inspection.
+    """
+    left, _, records = published
+    for record in records:
+        positional = evaluate(record["query_LHS"], left)
+        named = to_description(record["query_LHS"], TRAIT_NAMES).mask(
+            dict(zip(TRAIT_NAMES, left, strict=True))
+        )
+        assert (positional == named).all(), record["query_LHS"]
+
+
+def test_translated_descriptions_only_name_real_columns(published):
+    _, _, records = published
+    for record in records:
+        description = to_description(record["query_LHS"], TRAIT_NAMES)
+        assert description.columns() <= set(TRAIT_NAMES)
+
+
+def test_out_of_range_variable_is_rejected_rather_than_silently_wrapped():
+    with pytest.raises(IndexError):
+        to_description("v99<1.0", TRAIT_NAMES)
