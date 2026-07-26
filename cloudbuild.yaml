@@ -1,0 +1,17 @@
+# Cloud Build CI. Free tier is 120 build-minutes/day; this runs in ~1.
+steps:
+  - id: lint-and-test
+    name: python:3.12-slim
+    entrypoint: bash
+    args:
+      - -c
+      - |
+        set -euo pipefail
+        pip install --quiet --root-user-action=ignore uv
+        uv sync --frozen --all-groups
+        uv run ruff check .
+        uv run ruff format --check .
+        uv run pytest -q
+
+options:
+  logging: CLOUD_LOGGING_ONLY
