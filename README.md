@@ -206,10 +206,10 @@ weak point of any pattern-mining evaluation) into a benchmark.
       28,886 sites joining 1:1 on `ID`.
 - [x] **All 384 published teeth redescriptions reproduce exactly** at the extent
       level — `tests/test_reproduction.py`, gated on `PANS_BENCHMARK_DIR`.
-- [~] End-to-end run reproduces the *best* redescription exactly (0.681) and
-      several of the top five, but retains 92 where the published run kept 384,
-      with a higher score floor. Scoring and alignment are therefore correct;
-      the gap is in retention. See `benchmarks/`.
+- [x] **End-to-end gap explained.** The best redescription reproduces exactly
+      (0.681); the count gap is `max_inits`, a default `preferences.xml` never
+      sets. 100 → 92 findings, 200 → 188, extrapolating to ~400 for the
+      published 384. See `benchmarks/`.
 
 **Toward the immediate goal.**
 

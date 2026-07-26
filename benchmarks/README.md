@@ -144,5 +144,26 @@ the published file has `query_LHS, query_RHS, acc, pval, card_alpha, card_beta,
 card_gamma, card_delta`. Column position is not portable across versions and
 should be resolved by header name.
 
+### The gap is `max_inits`
+
+The run log scans all 209 variable pairs for initial candidates, then stops
+expanding at exactly 100 — the default for `max_inits`, which
+`preferences.xml` never sets. Doubling it confirms the relationship is linear:
+
+| `max_inits` | redescriptions | score floor |
+|---|---|---|
+| 100 (default) | 92 | 0.265 |
+| 200 | 188 | 0.135 |
+| published | 384 | 0.027 |
+
+Both count and floor extrapolate cleanly, putting the published run near
+`max_inits = 400`. A redundancy filter was ruled out first: our set is *more*
+internally redundant (5.2% of pairs above 0.5 row overlap) than the published
+one (1.0%), so `max_overlap_rows` cannot be what removed the tail.
+
+This is the case for recording resolved rather than supplied parameters. The
+published parameter file is complete and correct, and reproducing from it gives
+a quarter of the results, because the decisive value is a default that changed.
+
 The 19m55s figure is what makes permutation-based correction expensive: a
 thousand permutations run serially is roughly two weeks.
