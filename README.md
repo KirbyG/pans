@@ -169,8 +169,7 @@ weak point of any pattern-mining evaluation) into a benchmark.
 |---|---|
 | Language | Python 3, `uv` |
 | Extents | numpy bool arrays; `pyroaring` only if profiling demands |
-| Local data | DuckDB over Parquet |
-| Cloud data | BigQuery (GCP project `spile`) |
+| Data | BigQuery, project `spile-372020`, dataset `pans` |
 | CI | Cloud Build |
 | Infra | `gcloud` in a checked-in idempotent script; Terraform when it earns its keep |
 | Baselines | `python-clired` (ReReMi, CLUS-RM), `pysubgroup` |
@@ -182,7 +181,11 @@ weak point of any pattern-mining evaluation) into a benchmark.
       found and fixed/reported — see `contrib/clired/`. Until they land, invoke
       `python -m blocks.mine.exec_clired` and pass `--result_rep` *with* a
       trailing separator.
-- [ ] Source the published benchmark datasets (none ship with the package)
-- [ ] GCP project `spile`: budget alert, enable APIs
-- [ ] Python scaffold, Cloud Build CI
-- [ ] Storage seam: one interface, DuckDB local / BigQuery cloud
+- [x] **Benchmarks sourced.** Three obtainable, three not — see `benchmarks/`.
+      Bio small runs but does not match published numbers on default
+      parameters; the teeth dataset ships its parameters, so lead with that.
+- [x] Python scaffold, Cloud Build CI, GCP project and budget alert
+- [x] **Teeth data in BigQuery.** `pans.teeth_traits` and `pans.teeth_bio`,
+      28,886 sites, joining 1:1 on `ID`.
+- [ ] Extents: discretize the enabled columns in SQL, pull the extent matrix
+- [ ] Reproduce the 384 published teeth redescriptions

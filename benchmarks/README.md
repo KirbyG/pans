@@ -16,13 +16,17 @@ expected output together**:
 
 | file | contents |
 |---|---|
-| `IUCN_all-splits_nbspc3+_agg_rounded3.csv` | LHS, 28,887 sites × 12 dental traits |
-| `IUCN_all_nbspc3+_bio.csv` | RHS, 28,887 sites × 19 WorldClim vars + long/lat |
+| `IUCN_all-splits_nbspc3+_agg_rounded3.csv` | LHS, 28,886 sites × 12 dental traits |
+| `IUCN_all_nbspc3+_bio.csv` | RHS, 28,886 sites × 19 WorldClim vars + long/lat |
 | `preferences.xml` | the exact published run |
 | `biotraits_i.01o.6_rounded3.queries` | **384 published redescriptions**, Jaccard 0.027–0.681 |
 
 Published parameters: `min_itm_in 0.01`, `min_itm_out 0.6`, `max_var_s0 4`,
 `max_var_s1 2`, `neg_query Positive`.
+
+Loaded into BigQuery as `pans.teeth_traits` and `pans.teeth_bio`; they join 1:1
+on `ID` across 28,886 sites. Note **28,886, not 28,887** — both files are 28,888
+lines, and the second is the `enabled_col` mask rather than data.
 
 Start here. Having the parameters is worth more than having a smaller dataset.
 
