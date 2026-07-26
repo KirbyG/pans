@@ -7,6 +7,9 @@ steps:
       - -c
       - |
         set -euo pipefail
+        # Cache and build dirs are on different filesystems here, so uv cannot
+        # hardlink; copying avoids the warning it prints on every run.
+        export UV_LINK_MODE=copy
         pip install --quiet --root-user-action=ignore uv
         uv sync --frozen --all-groups
         uv run ruff check .
