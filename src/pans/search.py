@@ -24,7 +24,8 @@ from pans.predicates import NumericColumn, numeric_column
 # searches at full resolution around the winner, so this bounds work per step
 # without bounding which thresholds are reachable.
 COARSE_CUTS = 48
-REFINE_WINDOW = 2
+REFINE_POINTS = 16
+REFINE_SHRINK = 8
 
 # Fractions at which a column is split to seed the alternating search. Seeding
 # from the whole column is a fixed point -- everything matches everything -- so
@@ -51,6 +52,15 @@ def _cut_grid(count: int, limit: int) -> np.ndarray:
     if count + 1 <= limit:
         return np.arange(count + 1)
     return np.unique(np.linspace(0, count, limit).astype(np.int64))
+
+
+def _around(centre: int, radius: int, count: int) -> np.ndarray:
+    """At most REFINE_POINTS cut indices spanning `centre` +/- `radius`."""
+    low = max(0, centre - radius)
+    high = min(count, centre + radius)
+    if high - low + 1 <= REFINE_POINTS:
+        return np.arange(low, high + 1)
+    return np.unique(np.linspace(low, high, REFINE_POINTS).astype(np.int64))
 
 
 def _scan(column: NumericColumn, cumulative: np.ndarray, target_size: int, cuts: np.ndarray):
@@ -83,14 +93,26 @@ def best_interval(column: NumericColumn, target: np.ndarray) -> Interval | None:
     coarse = _cut_grid(column.cuts, COARSE_CUTS)
     lo, hi, score, _ = _scan(column, cumulative, target_size, coarse)
 
-    # Refine at full resolution around the coarse winner. The window is in
-    # coarse steps, so it spans real cut points the coarse pass skipped.
-    step = max(1, column.cuts // max(len(coarse) - 1, 1))
-    low = max(0, lo - REFINE_WINDOW * step)
-    high = min(column.cuts, hi + REFINE_WINDOW * step)
-    fine = np.arange(low, high + 1)
-    if len(fine) > 1:
-        lo, hi, score, _ = _scan(column, cumulative, target_size, fine)
+    # Descend around each boundary independently, shrinking the radius until it
+    # reaches individual cut points. Refining the whole span at once would build
+    # a candidate set quadratic in the column's distinct values -- 40 million
+    # pairs on a column with 9,000 of them -- while this stays bounded per round
+    # and still lands on an exact cut.
+    radius = max(1, column.cuts // max(len(coarse) - 1, 1))
+    while True:
+        candidates = np.unique(
+            np.concatenate(
+                [
+                    _around(lo, radius, column.cuts),
+                    _around(hi, radius, column.cuts),
+                ]
+            )
+        )
+        if len(candidates) > 1:
+            lo, hi, score, _ = _scan(column, cumulative, target_size, candidates)
+        if radius <= 1:
+            break
+        radius = max(1, radius // REFINE_SHRINK)
 
     support = int(column.boundaries[hi] - column.boundaries[lo])
     if support == 0:
@@ -157,7 +179,8 @@ class GreedyMiner:
             "max_variables_right": str(parameters.max_variables_right),
             "allow_negation": str(parameters.allow_negation),
             "coarse_cuts": str(COARSE_CUTS),
-            "refine_window": str(REFINE_WINDOW),
+            "refine_points": str(REFINE_POINTS),
+            "refine_shrink": str(REFINE_SHRINK),
             "engine": "pans.search.GreedyMiner",
             **dict(parameters.engine_options),
         }

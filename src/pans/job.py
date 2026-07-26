@@ -1,0 +1,107 @@
+"""Entry point for a mining run as a batch job.
+
+A run takes minutes to hours, so there is no synchronous path: the job reads
+its configuration, writes findings to a destination, and exits. Callers learn
+it finished from the job's own completion, not by holding a connection.
+
+Configuration comes from the environment, which is what Cloud Run Jobs
+override per execution:
+
+    PANS_SOURCE       BigQuery table, `project.dataset.table`
+    PANS_DESTINATION  BigQuery table for findings
+    PANS_LEFT         comma-separated columns, or `*` for every mineable column
+    PANS_RIGHT        comma-separated columns, or `*`
+    PANS_MIN_SUPPORT      default 0.01
+    PANS_MIN_UNCOVERED    default 0.05
+    PANS_MAX_VARS_LEFT    default 4
+    PANS_MAX_VARS_RIGHT   default 4
+
+Naming the same columns on both sides, or `*` for both, is how per-pair
+attribute disjointness is requested.
+"""
+
+import json
+import os
+import sys
+from dataclasses import dataclass
+
+from pans.mining import MiningParameters
+
+
+@dataclass(frozen=True)
+class JobConfig:
+    source: str
+    destination: str
+    left: str
+    right: str
+    parameters: MiningParameters
+
+    @classmethod
+    def from_environment(cls, environment=None) -> "JobConfig":
+        env = os.environ if environment is None else environment
+        missing = [k for k in ("PANS_SOURCE", "PANS_DESTINATION") if not env.get(k)]
+        if missing:
+            raise ValueError(f"missing required configuration: {', '.join(missing)}")
+
+        return cls(
+            source=env["PANS_SOURCE"],
+            destination=env["PANS_DESTINATION"],
+            left=env.get("PANS_LEFT", "*"),
+            right=env.get("PANS_RIGHT", "*"),
+            parameters=MiningParameters(
+                min_support=float(env.get("PANS_MIN_SUPPORT", 0.01)),
+                min_uncovered=float(env.get("PANS_MIN_UNCOVERED", 0.05)),
+                max_variables_left=int(env.get("PANS_MAX_VARS_LEFT", 4)),
+                max_variables_right=int(env.get("PANS_MAX_VARS_RIGHT", 4)),
+            ),
+        )
+
+    def columns(self, available: list[str]) -> tuple[list[str], list[str]]:
+        def resolve(spec: str) -> list[str]:
+            if spec.strip() == "*":
+                return list(available)
+            names = [name.strip() for name in spec.split(",") if name.strip()]
+            unknown = [name for name in names if name not in available]
+            if unknown:
+                raise ValueError(f"columns not in the source table: {unknown}")
+            return names
+
+        return resolve(self.left), resolve(self.right)
+
+
+def describe(config: JobConfig, resolved: dict) -> str:
+    """The record that makes a run reproducible.
+
+    Resolved parameters rather than supplied ones: a default nobody set is
+    still a parameter that determined the result.
+    """
+    return json.dumps(
+        {
+            "source": config.source,
+            "destination": config.destination,
+            "left": config.left,
+            "right": config.right,
+            "resolved_parameters": resolved,
+        },
+        sort_keys=True,
+    )
+
+
+def main(argv=None) -> int:
+    try:
+        config = JobConfig.from_environment()
+    except ValueError as error:
+        print(f"configuration error: {error}", file=sys.stderr)
+        return 2
+
+    print(describe(config, {}))
+    print(
+        "warehouse read and write are not wired up yet; "
+        "run pans.search directly against prepared columns",
+        file=sys.stderr,
+    )
+    return 3
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

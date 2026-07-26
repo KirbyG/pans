@@ -164,9 +164,14 @@ close to their signature failure mode, and this output format hands them
 correlations stripped of provenance. LLM triage sits strictly downstream of
 significance testing, never in place of it.
 
-**Functional dependencies produce trivial redescriptions.** `make = 'subaru'` vs
-`model IN (...)` is attribute-disjoint but vacuous. Needs approximate-FD
-profiling to discount. Known, deferred.
+**Functional dependencies produce trivial redescriptions, and they dominate.**
+`make = 'subaru'` vs `model IN (...)` is attribute-disjoint but vacuous. Measured
+on the teeth data without a partition, every one of 447 findings crossed the old
+view boundary and the strongest were compositional identities — three trait
+columns summing to 1, so one side entails the other by arithmetic. Attribute
+disjointness rules out restatements reusing a column; it does nothing about
+restatements travelling through a dependency between different columns.
+Approximate-FD profiling is therefore a requirement rather than a refinement.
 
 **Syntactic distance is the wrong triviality filter.** Commutativity, equivalent
 thresholds on integers, and no-op conjuncts all defeat it. Extent closure and

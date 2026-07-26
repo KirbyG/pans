@@ -167,3 +167,59 @@ a quarter of the results, because the decisive value is a default that changed.
 
 The 19m55s figure is what makes permutation-based correction expensive: a
 thousand permutations run serially is roughly two weeks.
+
+## Teeth without a fixed partition
+
+Our own engine over all 30 mineable columns, once with the published partition
+and once with every column available to either side, `min_support 0.01`,
+`min_uncovered 0.6`, `max_var` 4 and 2.
+
+| | findings | best Jaccard | runtime |
+|---|---|---|---|
+| clired, published partition | 92 | 0.681 | 19m55s |
+| ours, published partition | 73 | **0.849** | 4s |
+| ours, no partition | 447 | 1.000 | 32s |
+
+Two results, one encouraging and one disqualifying.
+
+### The partitioned comparison favours finer cut points
+
+Same data, same partition, same support and variable limits, and a materially
+better best score. This is the first evidence that searching every distinct
+value rather than bucket boundaries buys something. It is not yet proof: the
+two searches differ in more than their cut points, and a single best score is
+weak evidence. Worth measuring properly before it is claimed.
+
+### Per-pair disjointness is not a sufficient triviality filter
+
+Every one of the 447 no-partition findings crosses the old view boundary, and
+the strongest are algebra rather than ecology:
+
+```sql
+-- jaccard 1.0000 | support 492
+SELECT ID FROM teeth WHERE MEAN_FCT_HOD:1 <= 0.867 AND MEAN_FCT_HOD:2 <= 0.0;
+SELECT ID FROM teeth WHERE MEAN_FCT_HOD:3 >= 0.133;
+```
+
+`MEAN_HYP:1..3` and `MEAN_FCT_HOD:1..3` are compositional — each triple sums to
+1.000 across 100% of rows. So `HOD:2 = 0` and `HOD:1 <= 0.867` *entail*
+`HOD:3 >= 0.133`, exactly. The two sides share no column and the finding is
+still vacuous.
+
+Attribute disjointness rules out restatements that reuse a column. It does
+nothing about restatements that travel through a functional dependency between
+different columns, and on real schemas those dominate: a perfect score is easier
+to reach by arithmetic than by structure in the data.
+
+### The superset invariant does not hold
+
+Zero of the 73 partitioned findings reappear in the no-partition run.
+
+The reasoning that predicted otherwise — every fixed-partition redescription
+satisfies per-pair disjointness, so dropping the partition can only add — is
+true of the *hypothesis space* and false of *what a greedy search returns*. A
+greedy search follows gradients, and with dependency artifacts sitting at
+Jaccard 1.0 it climbs those instead. Reachability is not recovery.
+
+An exhaustive search would satisfy the invariant. No search we would actually
+run does.
