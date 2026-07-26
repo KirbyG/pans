@@ -73,10 +73,10 @@ unreachable. Look at what ReReMi actually produced on the Bio data:
 `99.933` is not a decile boundary. It is a cut point chosen during search,
 positioned exactly where it separates the data best. Pre-binning forecloses that.
 
-**Too fine.** Go the other way and allow every interval `a < v < b` and the count
-is C(d, 2) ≈ d²/2. For `bio4_TSeason` alone that is **over 40 million interval
+**Too fine.** Go the other way and allow every interval `a <= v <= b` and the
+count is d(d+1)/2. For `bio4_TSeason` alone that is **40,414,545 interval
 predicates**, for one column of one view. Materializing a 28,886-bit mask for
-each is ~145 GB. For one column.
+each costs ~136 GB. For one column.
 
 ## The structure that dissolves it
 
@@ -100,18 +100,21 @@ Three consequences, and they are the whole design:
    `a < v < b` is `prefix(b)` minus `prefix(a)` — a range, addressable by two
    integers.
 
-So you do not store bitmaps for numeric predicates. You store **one sort
-permutation per column**:
+So you do not store bitmaps for numeric predicates. You store **a sort
+permutation per column**, plus the distinct values and where each begins.
 
-```
-28,886 entities × 4 bytes = 116 KB per column
-31 numeric columns        = 3.6 MB total
-```
+Measured on the loaded teeth views, all 33 numeric columns over 28,886 sites:
 
-Every interval predicate on every numeric column, all 50-odd million of them,
-is reachable from 3.6 MB — because a predicate is a *pair of indices into a
-permutation*, and its mask is materialized on demand in O(n) by scattering a
-slice.
+| | |
+|---|---|
+| distinct cut points | 50,218 |
+| interval predicates reachable | **369,277,280** |
+| footprint | **4.40 MB** |
+| the same predicates as materialized bitmaps | **1.2 TB** |
+
+369 million predicates from 4.4 MB, because a predicate is a *pair of indices
+into a permutation* and its mask is materialized on demand in O(n) by scattering
+a slice.
 
 This is also why threshold learning is tractable rather than exotic: candidate
 cut points are just positions in the sorted order, so "find the best threshold"
@@ -147,30 +150,33 @@ This is why `ingest.ViewSchema` keeps `original` alongside the sanitized
 ## Division of labour
 
 **BigQuery** does what needs the whole table: joins, derived and aggregate
-features (deciles, group statistics, window functions — the things that make
-milestone 2's description language richer than flat attribute-value
-conditions), and column extraction.
+features, and column extraction. **numpy** holds the permutations and masks and
+runs the search.
 
-**numpy** holds the permutations and masks and runs the search.
+The boundary is drawn by latency, not capability. A query costs on the order of
+a second; a search generation evaluates extents by the thousand. Anything inside
+the search loop has to be in memory, whatever the table size.
 
-Being honest about scale: at 28,886 rows, sorting client-side takes
-milliseconds and BigQuery is not pulling its weight computationally. It earns
-its place on derived features, on governance, and on tables where the extract
-step actually matters. That is a deliberate bet on milestone 2, not a claim
-about today.
+## Semantics
 
-## Open decisions
+**Missing values.** A comparison against NULL is unknown in SQL rather than
+true, so entities with a missing value fall outside every interval extent. They
+are tracked in a separate mask, which is what a negated predicate needs in order
+not to silently acquire them.
 
-**Negation.** The teeth run sets `neg_query Positive`, i.e. no negated literals.
-Negation doubles the predicate space and tends to produce descriptions that are
-harder to read — worth matching the published setting first and revisiting.
+**Ties.** Cut points index distinct values, not row positions. A slice falling
+inside a group of equal values has no `a <= v <= b` that produces it, so those
+positions are not addressable at all.
 
-**Minimum support.** Slices near the ends of a permutation cover very few
-entities. Those are exactly where spurious high-Jaccard pairs live, and where
-small-support findings become quasi-identifiers. The threshold is a floor on
-slice length, and it is a privacy control as much as a statistical one. The
-teeth run uses `min_itm_in 0.01`, `min_itm_out 0.6`.
+**Bounds.** A slice reaching an extreme drops that bound rather than emitting a
+tautology. The full range renders as `IS NOT NULL`, which is what it means once
+missing values are excluded.
 
-**Missing values.** `NULL` is neither inside nor outside an interval. A third
-mask per column, or exclusion up front — undecided, and it changes what
-`NOT p` means.
+**Support.** Slices near the ends of a permutation cover few entities. Small
+extents are where coincidental overlap concentrates statistically, and where a
+description stops describing a category and starts identifying the individuals
+in it. A floor on slice length is a privacy control as much as a statistical
+one.
+
+**Negation.** Admitting negated literals doubles the predicate space, and the
+complement of an interval is a union of two intervals rather than an interval.
