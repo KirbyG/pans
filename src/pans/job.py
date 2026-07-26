@@ -51,6 +51,7 @@ class JobConfig:
             right=env.get("PANS_RIGHT", "*"),
             parameters=MiningParameters(
                 min_support=float(env.get("PANS_MIN_SUPPORT", 0.01)),
+                min_support_floor=int(env.get("PANS_MIN_SUPPORT_FLOOR", 20)),
                 min_uncovered=float(env.get("PANS_MIN_UNCOVERED", 0.05)),
                 max_variables_left=int(env.get("PANS_MAX_VARS_LEFT", 4)),
                 max_variables_right=int(env.get("PANS_MAX_VARS_RIGHT", 4)),

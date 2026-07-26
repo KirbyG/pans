@@ -154,3 +154,19 @@ def test_uncovered_floor_can_be_relaxed_to_admit_broader_findings():
 def test_negative_uncovered_floor_is_rejected():
     with pytest.raises(ValueError):
         MiningParameters(min_uncovered=-0.1)
+
+
+def test_absolute_support_floor_protects_small_tables():
+    """A fraction alone is unsafe when the entity count is small."""
+    columns, _ = planted(n=60)
+    found = GreedyMiner.from_arrays(columns).mine(
+        list(columns), list(columns), MiningParameters(min_support=0.01)
+    )
+    # 1% of 60 is 0; the floor is what keeps two-entity findings out.
+    for red in found:
+        assert red.support >= 20
+
+
+def test_floor_below_one_is_rejected():
+    with pytest.raises(ValueError):
+        MiningParameters(min_support_floor=0)

@@ -149,6 +149,16 @@ class MiningParameters:
     """
 
     min_support: float = 0.01
+    min_support_floor: int = 20
+    """Absolute floor on entities covered, applied alongside `min_support`.
+
+    A fraction alone is unsafe on small tables. 1% of 28,886 entities is 288
+    and reasonable; 1% of 217 is 2, and a pair of entities can always be
+    picked out by some narrow interval on each side, so every finding scores
+    perfectly and means nothing. Support is also the control that stops a
+    finding being an identifier for the handful of entities in it, and that
+    concern does not scale with table size either.
+    """
     min_uncovered: float = 0.05
     """Fraction of entities a redescription must leave out.
 
@@ -165,6 +175,8 @@ class MiningParameters:
             raise ValueError("min_support cannot be negative")
         if self.min_uncovered < 0:
             raise ValueError("min_uncovered cannot be negative")
+        if self.min_support_floor < 1:
+            raise ValueError("min_support_floor must be at least 1")
         object.__setattr__(self, "engine_options", dict(self.engine_options or {}))
 
 
