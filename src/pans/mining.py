@@ -149,6 +149,12 @@ class MiningParameters:
     """
 
     min_support: float = 0.01
+    min_uncovered: float = 0.05
+    """Fraction of entities a redescription must leave out.
+
+    Without a floor here the search converges on tautologies: two descriptions
+    that each select everything agree perfectly and say nothing.
+    """
     max_variables_left: int = 4
     max_variables_right: int = 4
     allow_negation: bool = False
@@ -157,6 +163,8 @@ class MiningParameters:
     def __post_init__(self):
         if self.min_support < 0:
             raise ValueError("min_support cannot be negative")
+        if self.min_uncovered < 0:
+            raise ValueError("min_uncovered cannot be negative")
         object.__setattr__(self, "engine_options", dict(self.engine_options or {}))
 
 
@@ -169,10 +177,19 @@ class Miner(Protocol):
 
     def mine(
         self,
-        left: Mapping[str, np.ndarray],
-        right: Mapping[str, np.ndarray],
+        left: Sequence[str],
+        right: Sequence[str],
         parameters: MiningParameters,
-    ) -> Sequence[Redescription]: ...
+    ) -> Sequence[Redescription]:
+        """Mine with left descriptions drawn from `left`, right from `right`.
+
+        A miner holds its prepared columns, so the same preparation serves
+        several view assignments -- which is what an ensemble over partitions
+        needs. Passing the same names for both sides expresses per-pair
+        attribute disjointness: every column is available to either side, and
+        disjointness is enforced per redescription.
+        """
+        ...
 
     def resolved_parameters(self) -> Mapping[str, str]:
         """Every parameter the last run actually used, defaults included."""

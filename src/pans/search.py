@@ -1,0 +1,308 @@
+"""Greedy redescription search over interval predicates.
+
+The shape is ReReMi's: score initial variable pairs, then repeatedly extend
+whichever side improves most, until nothing does. What differs is how intervals
+are chosen. Rather than bucketing a numeric column into a fixed number of
+segments and searching only bucket boundaries, cut points here are the column's
+actual distinct values, with a coarse scan locating the region and a full
+resolution pass refining it.
+
+Sides are constrained by attribute disjointness per redescription rather than by
+a fixed view partition, so a column is available to one side exactly while the
+other is not using it.
+"""
+
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+
+import numpy as np
+
+from pans.mining import Description, Junction, Literal, MiningParameters, Redescription
+from pans.predicates import NumericColumn, numeric_column
+
+# Candidate cut points examined in the coarse pass. The refinement pass then
+# searches at full resolution around the winner, so this bounds work per step
+# without bounding which thresholds are reachable.
+COARSE_CUTS = 48
+REFINE_WINDOW = 2
+
+# Fractions at which a column is split to seed the alternating search. Seeding
+# from the whole column is a fixed point -- everything matches everything -- so
+# seeds must be proper subsets.
+SEED_SPLITS = (0.25, 0.5, 0.75)
+
+
+@dataclass(frozen=True)
+class Interval:
+    """A scored interval on one column."""
+
+    column: str
+    lower: float | None
+    upper: float | None
+    jaccard: float
+    support: int
+
+    def to_literal(self) -> Literal:
+        return Literal(self.column, self.lower, self.upper)
+
+
+def _cut_grid(count: int, limit: int) -> np.ndarray:
+    """Evenly spaced cut indices, or all of them when there are few."""
+    if count + 1 <= limit:
+        return np.arange(count + 1)
+    return np.unique(np.linspace(0, count, limit).astype(np.int64))
+
+
+def _scan(column: NumericColumn, cumulative: np.ndarray, target_size: int, cuts: np.ndarray):
+    """Best (lo, hi) over the given cut indices, by Jaccard against the target.
+
+    Uses cumulative target membership along the column's sort order, so each
+    candidate interval costs O(1) regardless of how many entities it covers.
+    """
+    lo, hi = np.triu_indices(len(cuts), 1)
+    lo_cut, hi_cut = cuts[lo], cuts[hi]
+
+    positions = column.boundaries
+    intersection = cumulative[positions[hi_cut]] - cumulative[positions[lo_cut]]
+    size = positions[hi_cut] - positions[lo_cut]
+    union = size + target_size - intersection
+
+    scores = np.where(union > 0, intersection / np.maximum(union, 1), 0.0)
+    best = int(np.argmax(scores))
+    return int(lo_cut[best]), int(hi_cut[best]), float(scores[best]), int(intersection[best])
+
+
+def best_interval(column: NumericColumn, target: np.ndarray) -> Interval | None:
+    """Interval on `column` whose extent best matches `target` by Jaccard."""
+    target_size = int(target.sum())
+    if target_size == 0 or column.cuts == 0:
+        return None
+
+    cumulative = np.concatenate([[0], np.cumsum(target[column.order])]).astype(np.int64)
+
+    coarse = _cut_grid(column.cuts, COARSE_CUTS)
+    lo, hi, score, _ = _scan(column, cumulative, target_size, coarse)
+
+    # Refine at full resolution around the coarse winner. The window is in
+    # coarse steps, so it spans real cut points the coarse pass skipped.
+    step = max(1, column.cuts // max(len(coarse) - 1, 1))
+    low = max(0, lo - REFINE_WINDOW * step)
+    high = min(column.cuts, hi + REFINE_WINDOW * step)
+    fine = np.arange(low, high + 1)
+    if len(fine) > 1:
+        lo, hi, score, _ = _scan(column, cumulative, target_size, fine)
+
+    support = int(column.boundaries[hi] - column.boundaries[lo])
+    if support == 0:
+        return None
+    return Interval(
+        column=column.name,
+        lower=None if lo == 0 else float(column.values[lo]),
+        upper=None if hi == column.cuts else float(column.values[hi - 1]),
+        jaccard=score,
+        support=support,
+    )
+
+
+def _combine(description: Description, literal: Literal, op: str) -> Description:
+    if isinstance(description, Junction) and description.op == op:
+        return Junction(op, description.parts + (literal,))
+    return Junction(op, (description, literal))
+
+
+@dataclass
+class GreedyMiner:
+    """Greedy redescription search. Implements the `Miner` protocol."""
+
+    columns: Mapping[str, NumericColumn]
+    _resolved: dict = None
+
+    @classmethod
+    def from_arrays(cls, columns: Mapping[str, np.ndarray]) -> "GreedyMiner":
+        return cls(columns={name: numeric_column(name, values) for name, values in columns.items()})
+
+    def resolved_parameters(self) -> Mapping[str, str]:
+        """Everything the last run used, defaults included."""
+        return dict(self._resolved or {})
+
+    def mine(
+        self,
+        left: Sequence[str],
+        right: Sequence[str],
+        parameters: MiningParameters,
+    ) -> list[Redescription]:
+        """Mine redescriptions drawing left descriptions from `left`, right from `right`.
+
+        Passing the same column names for both sides is how per-pair attribute
+        disjointness is expressed: every column is a candidate for either side,
+        and disjointness is enforced per redescription rather than globally.
+        """
+        size = next(iter(self.columns.values())).size
+        floor = (
+            int(parameters.min_support * size)
+            if parameters.min_support < 1
+            else int(parameters.min_support)
+        )
+        ceiling = size - (
+            int(parameters.min_uncovered * size)
+            if parameters.min_uncovered < 1
+            else int(parameters.min_uncovered)
+        )
+        self._resolved = {
+            "min_support": str(parameters.min_support),
+            "min_support_entities": str(floor),
+            "min_uncovered": str(parameters.min_uncovered),
+            "max_support_entities": str(ceiling),
+            "max_variables_left": str(parameters.max_variables_left),
+            "max_variables_right": str(parameters.max_variables_right),
+            "allow_negation": str(parameters.allow_negation),
+            "coarse_cuts": str(COARSE_CUTS),
+            "refine_window": str(REFINE_WINDOW),
+            "engine": "pans.search.GreedyMiner",
+            **dict(parameters.engine_options),
+        }
+
+        found = []
+        for left_name in left:
+            for right_name in right:
+                if left_name == right_name:
+                    continue
+                seeded = self._seed(left_name, right_name, floor, ceiling)
+                if seeded is not None:
+                    found.append(self._grow(seeded, left, right, parameters, floor, ceiling))
+
+        return self._deduplicate(found)
+
+    def _seed(
+        self, left_name: str, right_name: str, floor: int, ceiling: int
+    ) -> Redescription | None:
+        """Best single-literal pair on two columns.
+
+        Alternating optimisation from several proper-subset starting points.
+        A single start at the whole column would not move: the full extent
+        matches the full extent, and the search would return a tautology.
+        """
+        left_column = self.columns[left_name]
+        right_column = self.columns[right_name]
+        view = self._view()
+
+        starts = []
+        for fraction in SEED_SPLITS:
+            cut = max(1, min(right_column.cuts - 1, int(right_column.cuts * fraction)))
+            starts.append(right_column.extent(0, cut))
+            starts.append(right_column.extent(cut, right_column.cuts))
+
+        best = None
+        for start in starts:
+            target = start
+            candidate = None
+            for _ in range(3):
+                left_side = best_interval(left_column, target)
+                if left_side is None:
+                    break
+                left_extent = left_side.to_literal().mask(view)
+                right_side = best_interval(right_column, left_extent)
+                if right_side is None:
+                    break
+                right_extent = right_side.to_literal().mask(view)
+                candidate = Redescription(
+                    left_side.to_literal(), right_side.to_literal(), left_extent, right_extent
+                )
+                target = right_extent
+            if candidate is None or not self._admissible(candidate, floor, ceiling):
+                continue
+            if best is None or candidate.jaccard > best.jaccard:
+                best = candidate
+        return best
+
+    @staticmethod
+    def _admissible(red: Redescription, floor: int, ceiling: int) -> bool:
+        """Enough entities covered, and enough left out."""
+        return floor <= red.support <= ceiling
+
+    def _view(self) -> Mapping[str, np.ndarray]:
+        return _ColumnView(self.columns)
+
+    def _grow(
+        self,
+        current: Redescription,
+        left: Sequence[str],
+        right: Sequence[str],
+        parameters: MiningParameters,
+        floor: int,
+        ceiling: int,
+    ) -> Redescription:
+        view = self._view()
+        while True:
+            best, best_score = None, current.jaccard
+            left_used = current.left.columns()
+            right_used = current.right.columns()
+
+            candidates = []
+            if len(left_used) < parameters.max_variables_left:
+                candidates += [(name, "left") for name in left if name not in right_used]
+            if len(right_used) < parameters.max_variables_right:
+                candidates += [(name, "right") for name in right if name not in left_used]
+
+            for name, side in candidates:
+                used = left_used if side == "left" else right_used
+                if name in used:
+                    continue
+                target = current.right_extent if side == "left" else current.left_extent
+                interval = best_interval(self.columns[name], target)
+                if interval is None:
+                    continue
+                for op in ("AND", "OR"):
+                    candidate = self._apply(current, interval, side, op, view)
+                    if (
+                        self._admissible(candidate, floor, ceiling)
+                        and candidate.jaccard > best_score
+                    ):
+                        best, best_score = candidate, candidate.jaccard
+
+            if best is None:
+                return current
+            current = best
+
+    def _apply(self, current, interval, side, op, view) -> Redescription:
+        literal = interval.to_literal()
+        if side == "left":
+            description = _combine(current.left, literal, op)
+            return Redescription(
+                description, current.right, description.mask(view), current.right_extent
+            )
+        description = _combine(current.right, literal, op)
+        return Redescription(current.left, description, current.left_extent, description.mask(view))
+
+    @staticmethod
+    def _deduplicate(found: Sequence[Redescription]) -> list[Redescription]:
+        """One redescription per distinct pair of extents, best first."""
+        seen, unique = set(), []
+        for red in sorted(found, key=lambda r: -r.jaccard):
+            key = (red.left_extent.tobytes(), red.right_extent.tobytes())
+            if key not in seen:
+                seen.add(key)
+                unique.append(red)
+        return unique
+
+
+class _ColumnView(Mapping):
+    """Column values by name, without materializing a second copy."""
+
+    def __init__(self, columns: Mapping[str, NumericColumn]):
+        self._columns = columns
+        self._cache: dict[str, np.ndarray] = {}
+
+    def __getitem__(self, name: str) -> np.ndarray:
+        if name not in self._cache:
+            column = self._columns[name]
+            values = np.full(column.size, np.nan)
+            values[column.order] = np.repeat(column.values, np.diff(column.boundaries))
+            self._cache[name] = values
+        return self._cache[name]
+
+    def __iter__(self):
+        return iter(self._columns)
+
+    def __len__(self):
+        return len(self._columns)
