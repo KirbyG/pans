@@ -89,8 +89,10 @@ redescriptions with their extents. `clired` sits behind that boundary as a
 subprocess; a future engine sits behind it in-process.
 
 The **outer surface** is what a client sees: schema in, view assignment,
-findings out as annotated SQL. It is the part that has to be right before anyone
-depends on it, and it is independent of which engine is behind it.
+findings out as executable SQL with the statistics that qualify them — Jaccard,
+support, the contingency table, a p-value. No prose, no caveats, no ranking by
+interestingness. Those are a consumer's job, and keeping them out is what lets
+the service be consumed by something other than a person.
 
 Wrapping an engine we have already validated to exact agreement means surface
 defects are unambiguous — a wrong result is a wrapper defect, since the engine's
@@ -130,9 +132,11 @@ governance story.
 **Cloud Build for CI**, for the GCP learning and to avoid holding long-lived
 credentials in GitHub.
 
-**The LLM layer is a safety layer, not a promoter.** It cleans up, translates to
-prose, removes redundant findings, and attaches correlation-vs-causation
-caveats. Critically: *it is never the enforcement point for anything enforceable
+**The LLM layer is a consumer, not part of the service.** It sits outside the
+outer surface, reading SQL and statistics and producing prose, caveats and
+deduplicated summaries. It is a safety layer rather than a promoter — it cleans
+up, translates, removes redundant findings, and attaches
+correlation-vs-causation caveats. Critically: *it is never the enforcement point for anything enforceable
 mechanically.* Support thresholds, significance testing, and
 redundancy-by-extent-overlap live in the miner, below the LLM, where they cannot
 be reasoned away. The LLM gets only what is genuinely judgment.
