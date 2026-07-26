@@ -23,6 +23,7 @@ attribute disjointness is requested.
 import json
 import os
 import sys
+import time
 from dataclasses import dataclass
 
 from pans.mining import MiningParameters
@@ -94,13 +95,29 @@ def main(argv=None) -> int:
         print(f"configuration error: {error}", file=sys.stderr)
         return 2
 
-    print(describe(config, {}))
-    print(
-        "warehouse read and write are not wired up yet; "
-        "run pans.search directly against prepared columns",
-        file=sys.stderr,
-    )
-    return 3
+    from pans.search import GreedyMiner
+    from pans.warehouse import as_records, read_columns, write_records
+
+    started = time.monotonic()
+    columns, mineable = read_columns(config.source)
+    print(f"read {len(columns)} columns, {len(mineable)} mineable, from {config.source}")
+
+    try:
+        left, right = config.columns(mineable)
+    except ValueError as error:
+        print(f"configuration error: {error}", file=sys.stderr)
+        return 2
+
+    miner = GreedyMiner.from_arrays(columns)
+    found = miner.mine(left, right, config.parameters)
+    elapsed = time.monotonic() - started
+
+    resolved = {**miner.resolved_parameters(), "elapsed_seconds": f"{elapsed:.1f}"}
+    written = write_records(config.destination, as_records(found, config.source, resolved))
+
+    print(describe(config, resolved))
+    print(f"{len(found)} redescriptions in {elapsed:.0f}s -> {written}")
+    return 0
 
 
 if __name__ == "__main__":
