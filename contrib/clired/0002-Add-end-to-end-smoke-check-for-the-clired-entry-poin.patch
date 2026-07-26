@@ -1,0 +1,129 @@
+From a8295b592e63241822a1fcef1b9633b631e5c015 Mon Sep 17 00:00:00 2001
+From: Kirby Gordon <kirbyjgordon@gmail.com>
+Date: Sun, 26 Jul 2026 15:19:36 -0400
+Subject: [PATCH 2/2] Add end-to-end smoke check for the clired entry point
+
+Builds two views containing exactly one planted correspondence, runs
+`exec_clired mine` as a subprocess, and checks that the planted pair is
+recovered at the Jaccard value computed independently from the generated
+data.
+
+Shelling out to the console script means packaging regressions such as a
+misdeclared entry point fail here rather than at a user's first run.
+Standard library only, no test framework, runnable as:
+
+    python tools_scripts/check_clired_smoke.py [path-to-exec_clired]
+
+Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+---
+ tools_scripts/check_clired_smoke.py | 98 +++++++++++++++++++++++++++++
+ 1 file changed, 98 insertions(+)
+ create mode 100644 tools_scripts/check_clired_smoke.py
+
+diff --git a/tools_scripts/check_clired_smoke.py b/tools_scripts/check_clired_smoke.py
+new file mode 100644
+index 0000000..ec0d813
+--- /dev/null
++++ b/tools_scripts/check_clired_smoke.py
+@@ -0,0 +1,98 @@
++#!/usr/bin/env python3
++"""End-to-end smoke check for the clired command-line entry point.
++
++Builds two views over synthetic entities containing exactly one planted
++correspondence, runs `exec_clired mine` as a subprocess, and verifies that the
++planted pair is recovered at the expected Jaccard value.
++
++Because it shells out to the installed console script, it also covers the
++packaging: a missing or misdeclared entry point fails here rather than silently
++at a user's first run.
++
++Usage:
++    python tools_scripts/check_clired_smoke.py [path-to-exec_clired]
++
++Exits 0 on success, 1 on failure.
++"""
++
++import os
++import random
++import subprocess
++import sys
++import tempfile
++
++N_ENTITIES = 500
++N_GROUP = 200
++N_NOISE_COLS = 4
++FLIP_RATE = 0.05
++SEED = 0
++
++
++def build_views(directory):
++    """Write left.csv and right.csv; return the Jaccard of the planted pair."""
++    rng = random.Random(SEED)
++    group = [0] * N_ENTITIES
++    for i in rng.sample(range(N_ENTITIES), N_GROUP):
++        group[i] = 1
++
++    def noisy():
++        return [v ^ (rng.random() < FLIP_RATE) for v in group]
++
++    views = {}
++    for side in ("left", "right"):
++        cols = {f"{side[0].upper()}0": [int(v) for v in noisy()]}
++        for i in range(1, N_NOISE_COLS + 1):
++            cols[f"{side[0].upper()}{i}"] = [rng.randint(0, 1) for _ in range(N_ENTITIES)]
++        views[side] = cols
++        with open(os.path.join(directory, f"{side}.csv"), "w") as handle:
++            handle.write(",".join(cols) + "\n")
++            for row in range(N_ENTITIES):
++                handle.write(",".join(str(cols[c][row]) for c in cols) + "\n")
++
++    left, right = views["left"]["L0"], views["right"]["R0"]
++    both = sum(1 for a, b in zip(left, right) if a and b)
++    either = sum(1 for a, b in zip(left, right) if a or b)
++    return both / either
++
++
++def main():
++    executable = sys.argv[1] if len(sys.argv) > 1 else "exec_clired"
++
++    with tempfile.TemporaryDirectory() as directory:
++        expected = build_views(directory)
++        result = subprocess.run(
++            [executable, "mine",
++             "--LHS_data", os.path.join(directory, "left.csv"),
++             "--RHS_data", os.path.join(directory, "right.csv"),
++             "--result_rep", os.path.join(directory, ""),
++             "--out_base", "smoke"],
++            capture_output=True, text=True,
++        )
++        if result.returncode != 0:
++            print(f"FAIL: {executable} exited {result.returncode}\n{result.stderr[-2000:]}")
++            return 1
++
++        queries = os.path.join(directory, "smoke.queries")
++        if not os.path.exists(queries):
++            print(f"FAIL: no output written to {queries}")
++            return 1
++
++        with open(queries) as handle:
++            rows = [line.split("\t") for line in handle.read().splitlines() if line.strip()]
++
++    if len(rows) != 2:
++        print(f"FAIL: expected a header and exactly 1 redescription, got {len(rows)} lines")
++        return 1
++
++    header, found = rows
++    accuracy = float(found[header.index("acc")])
++    if abs(accuracy - expected) > 0.01:
++        print(f"FAIL: Jaccard {accuracy:.3f}, expected {expected:.3f}")
++        return 1
++
++    print(f"OK: recovered the planted redescription at Jaccard {accuracy:.3f}")
++    return 0
++
++
++if __name__ == "__main__":
++    sys.exit(main())
+-- 
+2.46.1
+

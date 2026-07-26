@@ -178,9 +178,10 @@ weak point of any pattern-mining evaluation) into a benchmark.
 ## Status
 
 - [x] **Baseline verified.** `python-clired` 6.0.8 installs clean (10 deps, no
-      GUI) and recovers a planted redescription exactly — see
-      `spikes/clired_smoke/`. Its `exec_clired` entry point is broken upstream;
-      invoke `python -m blocks.mine.exec_clired` instead.
+      GUI) and recovers a planted redescription exactly. Two upstream defects
+      found and fixed/reported — see `contrib/clired/`. Until they land, invoke
+      `python -m blocks.mine.exec_clired` and pass `--result_rep` *with* a
+      trailing separator.
 - [ ] Source the published benchmark datasets (none ship with the package)
 - [ ] GCP project `spile`: budget alert, enable APIs
 - [ ] Python scaffold, Cloud Build CI

@@ -13,3 +13,4 @@ data/
 *.duckdb
 *.json.key
 .env
+.DS_Store

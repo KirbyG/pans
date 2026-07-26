@@ -1,0 +1,41 @@
+From a03d238699a31579814ac9f6c692f679ac420550 Mon Sep 17 00:00:00 2001
+From: Kirby Gordon <kirbyjgordon@gmail.com>
+Date: Sun, 26 Jul 2026 15:19:36 -0400
+Subject: [PATCH 1/2] Fix broken exec_clired console script entry point
+
+setup.py declares `exec_clired = blocks.mine.exec_clired:main`, but that
+module has no `main`; it calls do_task() directly under an
+`if __name__ == "__main__"` guard. Installing the package therefore
+produces an exec_clired that fails immediately:
+
+    ImportError: cannot import name 'main' from 'blocks.mine.exec_clired'
+
+Add the missing main() wrapper, matching the convention already used by
+exec_siren.py, exec_client.py and exec_server.py. Running the module
+directly with `python -m blocks.mine.exec_clired` is unaffected.
+
+Reproduced on python-clired 6.0.8 from PyPI and on current HEAD.
+
+Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+---
+ python-siren/blocks/mine/exec_clired.py | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/python-siren/blocks/mine/exec_clired.py b/python-siren/blocks/mine/exec_clired.py
+index f000fc0..58da3b5 100755
+--- a/python-siren/blocks/mine/exec_clired.py
++++ b/python-siren/blocks/mine/exec_clired.py
+@@ -272,5 +272,9 @@ def do_task(sargs, conf_defs=CONF_DEFS, tasks_meths=TASKS_METH, tasks_default=No
+     return tasks_meths[task](task, loaded)
+ 
+ 
+-if __name__ == "__main__":
++def main():
+     do_task(sys.argv)
++
++
++if __name__ == "__main__":
++    main()
+-- 
+2.46.1
+
