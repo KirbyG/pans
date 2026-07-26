@@ -222,7 +222,11 @@ weak point of any pattern-mining evaluation) into a benchmark.
 - [ ] Miner interface, with `clired` behind it as the first implementation.
 - [ ] SQL emitter for a full redescription.
 - [ ] Per-pair attribute disjointness in place of fixed views.
-- [ ] Service surface and deployment.
+- [x] Deployment path: image in Artifact Registry, `pans-mine` Cloud Run Job
+      in `us-central1`, executed end to end.
+- [ ] Wire the job to BigQuery: read the source table, write findings.
+- [ ] Approximate-FD profiling, without which no-partition results are
+      dominated by arithmetic.
 
 ## Proposals
 
