@@ -207,9 +207,33 @@ SELECT ID FROM teeth WHERE MEAN_FCT_HOD:3 >= 0.133;
 still vacuous.
 
 Attribute disjointness rules out restatements that reuse a column. It does
-nothing about restatements that travel through a functional dependency between
-different columns, and on real schemas those dominate: a perfect score is easier
-to reach by arithmetic than by structure in the data.
+nothing about restatements travelling through a functional dependency between
+different columns.
+
+How much of the output that accounts for, classified against the algebraic
+relations actually present — the two compositional trait triples, and the exact
+WorldClim identity `bio7 = bio5 - bio6`:
+
+| class | n | max | median |
+|---|---|---|---|
+| algebraic, within a dependent group | **3** | 1.0000 | 0.8017 |
+| trait vs trait | 46 | 0.9787 | 0.8392 |
+| bio vs bio | 123 | 0.9652 | 0.8620 |
+| trait vs bio, cross-domain | 275 | 0.9610 | 0.8013 |
+
+So the arithmetic is a small minority, not the bulk. What it does is take the
+top: the single provably algebraic finding is rank 1 at Jaccard 1.0000, and the
+next finding scores 0.9787. There is a clean break, but it sits at exactly 1.0
+because these compositions are exact — an approximate dependency would land
+inside the distribution and leave no gap to cut at.
+
+The first cross-domain finding, the kind the science is actually about, is rank
+12 of 447 at 0.9610, and cross-domain findings are the majority of the output.
+
+The genuinely ambiguous group is neither of those: 169 within-domain findings
+that are not explained by any dependency we detected. They may be real
+correlations between related measurements, or dependencies we have not found.
+Distinguishing them is what approximate-FD profiling is for.
 
 ### The superset invariant does not hold
 
