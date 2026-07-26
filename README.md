@@ -1,7 +1,9 @@
-# spile
+# pans
 
 Find pairs of syntactically different SQL `WHERE` clauses that select nearly the
 same rows, and emit them as executable, annotated SQL.
+
+`pans` is the tool; `spile` is the company and the GCP project it deploys into.
 
 A finding looks like this:
 
@@ -175,9 +177,11 @@ weak point of any pattern-mining evaluation) into a benchmark.
 
 ## Status
 
-Nothing built. Next actions:
-
-- [ ] Verify `python-clired` runs and reproduces a published result
+- [x] **Baseline verified.** `python-clired` 6.0.8 installs clean (10 deps, no
+      GUI) and recovers a planted redescription exactly — see
+      `spikes/clired_smoke/`. Its `exec_clired` entry point is broken upstream;
+      invoke `python -m blocks.mine.exec_clired` instead.
+- [ ] Source the published benchmark datasets (none ship with the package)
 - [ ] GCP project `spile`: budget alert, enable APIs
 - [ ] Python scaffold, Cloud Build CI
 - [ ] Storage seam: one interface, DuckDB local / BigQuery cloud
