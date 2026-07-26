@@ -1,0 +1,116 @@
+# Benchmark datasets
+
+Where the published redescription mining data actually lives, what shape it is,
+and how far we got reproducing published numbers. Data files are gitignored;
+this is the provenance record.
+
+## Available
+
+### Teeth / ecometrics — the strongest reproduction target
+
+<https://github.com/zliobaite/teeth-redescription> — Galbrun, Tang, Fortelius &
+Žliobaitė, *Palaeontologia Electronica* 2018, doi:10.26879/786.
+
+Already in clired CSV, and **the only source shipping data, parameters, and
+expected output together**:
+
+| file | contents |
+|---|---|
+| `IUCN_all-splits_nbspc3+_agg_rounded3.csv` | LHS, 28,887 sites × 12 dental traits |
+| `IUCN_all_nbspc3+_bio.csv` | RHS, 28,887 sites × 19 WorldClim vars + long/lat |
+| `preferences.xml` | the exact published run |
+| `biotraits_i.01o.6_rounded3.queries` | **384 published redescriptions**, Jaccard 0.027–0.681 |
+
+Published parameters: `min_itm_in 0.01`, `min_itm_out 0.6`, `max_var_s0 4`,
+`max_var_s1 2`, `neg_query Positive`.
+
+Start here. Having the parameters is worth more than having a smaller dataset.
+
+### Bio small — the canonical niche-finding data
+
+Not on any Siren page. Ships inside the ReReMi 1.0 code archive:
+<https://members.loria.fr/EGalbrun/resources/GM11_black_code.tar.gz> → `ReReMi_1.0/bio/`
+
+1271 entities (~50 km grid squares, Northern Europe, 50–71°N). LHS 119 mammal
+species, Boolean, density 0.2596. RHS 24 numerical variables — 12 monthly mean
+temperatures (**tenths of °C**) and 12 monthly precipitation (mm).
+
+Native format is legacy ReReMi, not CSV: `.datbool` is 1-based
+`entity⇥var⇥value` triples with an `nb_ent nb_var 0` header; `.densenum` is one
+row per *variable*, 1271 values each. Needs conversion.
+
+Conversion was checked two ways: computed density 0.2596 against the paper's
+0.259, and climate values against the Siren toy file for shared entities
+(`26WPS1`: `mean_temp_1 = 1`, `prec_1 = 116.5`).
+
+**No config file ships with it**, so the parameters behind the published numbers
+are undocumented.
+
+### Siren toy data
+
+<https://cs.uef.fi/siren/data/toys/> — `data_LHS.csv` (278 entities × 9 species,
+`type=B`), `data_RHS.csv` (278 × 10 climate + `id,long,lat`, `type=N`).
+Officially "a very small variant of the data used in biological niche finding."
+Also `ecoEu_*` (1968 entities), `stocks_timed_var.csv`, `vaalikone.siren`.
+
+## Not available — checked, and negative
+
+- **Full Bio** (2575 entities × 194 mammals / × 48 climate), the version in the
+  GM12 tables and on the Siren use-cases page. `cs.uef.fi/siren/data/` lists only
+  `toys/` and `vaalikone/`; `cs.helsinki.fi/u/galbrun/redescriptors/` returns
+  **403**; `siren.gforge.inria.fr` is **dead**; the GitLab repo has no `data/`.
+  Would need rebuilding from the European Mammal Atlas + WorldClim, or an email.
+- **DBLP** (GM12: 2345×2345, density 0.005). Paper says it matches Gallo et al.;
+  not shipped in any archive on the resources page.
+- **CLUS-RM benchmark data.** `github.com/matmih/CLUS-RM-library` is Java only,
+  no datasets. arXiv 2006.12227 links none.
+
+Note: `members.loria.fr/EGalbrun/` now redirects to an empty page at
+`cs.uef.fi/~estheg/`, but `members.loria.fr/EGalbrun/resources/` is still live
+and holds the archives.
+
+## clired CSV format
+
+Rows are entities, columns are variables, one file per side, same entity set.
+
+- **Type annotation** appended to the header line: `...,varN # type=B`. Parsed by
+  `csv_reader.py` via `#*\s*"?type=(?P<type>\w)"?`. `B`/`N`/`C` force *all*
+  variables to Boolean/numerical/categorical. Optional, but `type=N` matters for
+  numeric columns holding only two distinct values, which would otherwise infer
+  as Boolean.
+- **ID column** optional. Recognized: `id, identifier, ID, IDS, ids, Id`;
+  coordinates `long/longitude`, `lat/latitude`; time `cond_var, timeid`.
+- **Entity matching across sides**: by id, else by coordinates, else by row
+  order — in which case row counts must match exactly or it errors.
+- **NA string** defaults to `nan`, overridable via `NA_str`.
+- **Delimiter** `delim_in`, default auto.
+- **Special rows**: first cell `enabled_col`/`enabled_cols` carries `T`/`F` per
+  column to disable variables. Also `enabled_row(s)`, `groups_col(s)`. Rows
+  matching `^\s*#` are comments.
+
+## Reproduction status
+
+Ran clired 6.0.8 on Bio small with **default parameters**, 2m38s:
+
+| | published (GM11 Table 4) | ours, defaults |
+|---|---|---|
+| best Jaccard | 0.948 (support 931) | **0.904** (support 1091) |
+| 2nd | 0.947 (931) | 0.897 (1070) |
+| 3rd | 0.934 (911) | 0.892 (1061) |
+| 4th | 0.926 (888) | 0.885 (1058) |
+| 5th | 0.924 (823) | 0.884 (305) |
+| count | — | 39 |
+
+All p-values 0.000, and the structure is ecologically plausible — species
+presence against monthly temperature and precipitation ranges.
+
+**Not a match.** Consistently ~0.04 low with noticeably larger supports, which
+is the signature of a looser support constraint rather than a broken conversion.
+Candidate causes, in order of suspicion:
+
+1. Default parameters differ from the published run — no config ships with Bio.
+2. clired 6.0.8 differs from ReReMi 1.0, which is what produced the table.
+3. The conversion is subtly wrong, though two independent checks say otherwise.
+
+The teeth dataset resolves this ambiguity: it ships `preferences.xml`, so a
+mismatch there is a real mismatch rather than a parameter guess. Do that next.
