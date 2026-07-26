@@ -57,7 +57,25 @@ def test_missing_values_never_satisfy_a_bound():
     assert list(evaluate("0.0<v0", columns)) == [True, False, True]
 
 
+def test_bare_variable_is_a_boolean_asserted_true():
+    # Boolean columns are carried as 0/1, so truth is `>= 1`.
+    assert parse("v3") == Bound(3, 1.0, None)
+    columns = cols([0.0, 1.0, 0.0, 1.0])
+    assert list(evaluate("v0", columns)) == [False, True, False, True]
+
+
+def test_bare_variables_combine_like_any_other_literal():
+    columns = cols([0.0, 1.0, 1.0], [1.0, 1.0, 0.0])
+    assert list(evaluate("v0 & v1", columns)) == [False, True, False]
+    assert list(evaluate("v0 | v1", columns)) == [True, True, True]
+
+
+def test_mixed_bare_and_bounded_literals_parse():
+    columns = cols([0.0, 1.0, 1.0], [5.0, 5.0, 9.0])
+    assert list(evaluate("v0 & v1<6", columns)) == [False, True, False]
+
+
 def test_malformed_queries_are_rejected():
-    for text in ["", "v0", "v0 < ", "( v0<1", "v0<1 )", "1<2", "v0<1 &"]:
+    for text in ["", "v0 < ", "( v0<1", "v0<1 )", "1<2", "v0<1 &"]:
         with pytest.raises(ValueError):
             parse(text)

@@ -23,6 +23,8 @@ import numpy as np
 from pans.mining import Description, Literal
 from pans.mining import Junction as NamedJunction
 
+BOOLEAN_TRUE = 1.0
+
 TOKEN = re.compile(r"\s*(?:(?P<paren>[()&|])|(?P<var>v\d+)|(?P<num>-?\d+(?:\.\d+)?)|(?P<lt><))")
 
 
@@ -130,11 +132,15 @@ def _is_var(token: str) -> bool:
 
 
 def _parse_bound(tokens):
-    # var < num
+    # var < num, or a bare variable
     if _is_var(tokens[0]):
-        if len(tokens) < 3 or tokens[1] != "<":
-            raise ValueError(f"expected `< number` after {tokens[0]}")
-        return Bound(int(tokens[0][1:]), None, float(tokens[2])), tokens[3:]
+        if len(tokens) >= 3 and tokens[1] == "<" and not _is_var(tokens[2]):
+            return Bound(int(tokens[0][1:]), None, float(tokens[2])), tokens[3:]
+        if len(tokens) >= 2 and tokens[1] == "<":
+            raise ValueError(f"expected a number after `{tokens[0]} <`")
+        # A bare variable is a Boolean column asserted true. Booleans are
+        # carried as 0/1, so truth is the upper of the two values.
+        return Bound(int(tokens[0][1:]), BOOLEAN_TRUE, None), tokens[1:]
 
     # num < var  [< num]
     if len(tokens) < 3 or tokens[1] != "<" or not _is_var(tokens[2]):
