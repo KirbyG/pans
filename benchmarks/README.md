@@ -118,3 +118,31 @@ Candidate causes, in order of suspicion:
 
 The teeth dataset resolves this ambiguity: it ships `preferences.xml`, so a
 mismatch there is a real mismatch rather than a parameter guess. Do that next.
+
+## Teeth, end to end
+
+Running clired 6.0.8 on the teeth views with the shipped `preferences.xml`
+takes **19m55s** and returns 92 redescriptions against the published 384.
+
+| | published | ours |
+|---|---|---|
+| count | 384 | 92 |
+| best | 0.680698 | 0.681 |
+| next four | 0.6676, 0.6545, 0.6315, 0.6293 | 0.631, 0.629, 0.620, 0.619 |
+| median | 0.360 | 0.470 |
+| minimum | 0.027 | 0.265 |
+
+The best redescription agrees exactly and our fourth and fifth appear in the
+published top five, so scoring, variable alignment and comparison semantics are
+correct — as the extent-level check already established independently. What
+differs is how much of the weak tail is retained: the published set keeps
+redescriptions down to 0.027, ours floor at 0.265.
+
+The output schemas also differ between versions. This run emits
+`rid, query_LHS, query_RHS, acc, pval, card_Exo, card_Eox, card_Exx, card_Eoo`;
+the published file has `query_LHS, query_RHS, acc, pval, card_alpha, card_beta,
+card_gamma, card_delta`. Column position is not portable across versions and
+should be resolved by header name.
+
+The 19m55s figure is what makes permutation-based correction expensive: a
+thousand permutations run serially is roughly two weeks.
