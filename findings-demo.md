@@ -101,9 +101,10 @@ co-occur across these sites. They do not establish that one causes the other,
 and a domain expert should read them before anyone acts on them.
 
 **The teeth/climate split was supplied.** We told the miner which columns were
-teeth and which were climate. Running it without that split currently produces
-findings that drift toward climate-versus-climate comparisons, which are true but
-uninteresting. Removing that requirement is in progress.
+teeth and which were climate — that is domain knowledge we injected, not
+something it discovered. Without the split it finds plenty of high-scoring
+pairs, but none of them separate cleanly into teeth on one side and climate on
+the other. Removing the requirement is unsolved, not merely unfinished.
 
 **No significance testing yet.** With this many candidate conditions, some
 apparent agreement is expected by chance. Formal error control is designed and
