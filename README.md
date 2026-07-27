@@ -62,20 +62,28 @@ extent machinery everything else sits on.
 
 ### Milestone 2 — ship a SQL-emitting redescription miner on GCP
 
-Drop the fixed view partition for per-pair attribute disjointness, wrap a miner
-behind a stable interface, and run it as a cloud service that emits findings as
-executable SQL against the customer's own schema.
+Wrap a miner behind a stable interface and run it as a cloud service that emits
+findings as executable SQL against the customer's own schema.
 
-The search engine here is `clired`. Substituting our own is milestone 3, and
-milestone 2 succeeds or fails on the surfaces around the engine rather than on
-the engine itself.
+**The view partition is an input, not a limitation to remove.** A customer knows
+which of their columns come from which system, and saying so is a reasonable
+onboarding question. Supplied, the miner produces findings that separate by
+instrument every time; unsupplied, no mechanism tried has produced them at all.
+See `docs/unpartitioned.md`.
 
-### Milestone 3 — custom search engine, SQL toward publication
+The engine is our own greedy search. `clired` remains behind the same `Miner`
+protocol as baseline and correctness oracle.
 
-Replace the wrapped engine with our own, and grow the description language past
-what flat attribute-value conditions can express — derived columns, aggregates,
-window functions, joins. This is where the defensible research claim lives, and
-it runs in parallel with client work rather than ahead of it.
+### Milestone 3 — richer descriptions, and mining without a supplied partition
+
+Grow the description language past what flat attribute-value conditions can
+express — derived columns, aggregates, window functions, joins. And recover the
+partition rather than being told it, which four mechanisms have now failed to
+do and which the published methods do not attempt.
+
+This is where the defensible research claim lives, and it runs in parallel with
+client work rather than ahead of it. Progress so far is on the
+`spike/coevolution` branch and in `docs/unpartitioned.md`.
 
 ## Immediate goal
 
@@ -224,9 +232,10 @@ weak point of any pattern-mining evaluation) into a benchmark.
 - [ ] Per-pair attribute disjointness in place of fixed views.
 - [x] Deployment path: image in Artifact Registry, `pans-mine` Cloud Run Job
       in `us-central1`, executed end to end.
-- [ ] Wire the job to BigQuery: read the source table, write findings.
-- [ ] Approximate-FD profiling, without which no-partition results are
-      dominated by arithmetic.
+- [x] Job reads BigQuery and writes findings to a bucket or a table.
+- [x] Parameter sweeps as parallel Cloud Run tasks.
+- [ ] Public interface: how a customer names a table, declares views, and
+      collects findings.
 
 ## Proposals
 
