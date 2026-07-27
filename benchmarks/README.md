@@ -180,15 +180,53 @@ and once with every column available to either side, `min_support 0.01`,
 | ours, published partition | 73 | **0.849** | 4s |
 | ours, no partition | 447 | 1.000 | 32s |
 
-Two results, one encouraging and one disqualifying.
+Two results, one whose cause is not what it looked like and one disqualifying.
 
-### The partitioned comparison favours finer cut points
+### The partitioned comparison is not explained by finer cut points
 
-Same data, same partition, same support and variable limits, and a materially
-better best score. This is the first evidence that searching every distinct
-value rather than bucket boundaries buys something. It is not yet proof: the
-two searches differ in more than their cut points, and a single best score is
-weak evidence. Worth measuring properly before it is claimed.
+The better best score is not the cut points. Restricting our own engine to a
+fixed grid of bucket boundaries, with seeding, growth, admissibility and
+parameters untouched, leaves it above clired at every grid size measured:
+
+| cut points | findings | best Jaccard | findings >= 0.5 | runtime |
+|---|---|---|---|---|
+| 4 buckets | 24 | 0.8197 | 18 | 1.6s |
+| 8 | 35 | 0.7966 | 29 | 1.9s |
+| 16 | 53 | **0.8531** | 40 | 2.3s |
+| 32 | 65 | 0.8479 | 46 | 2.7s |
+| 64 | 74 | 0.8479 | 52 | 3.1s |
+| every distinct value | 73 | 0.8489 | 52 | 3.6s |
+
+Four buckets is coarser than clired would run and already scores 0.8197 against
+its 0.681, so the gap has another cause. Peak Jaccard saturates by 16 buckets and
+searching every distinct value does not beat it.
+
+What resolution buys is coverage: three times the findings, and 52 against 18
+scoring at least 0.5, for 2.2x the runtime. Growth off and paired over all 209
+trait-bio column pairs, full resolution wins the majority of pairs at every grid
+size, by +0.054 mean Jaccard against 4 buckets and +0.006 against 16 or more.
+
+Those extra findings hold up. Mined on a random half of the sites and scored on
+the other half, median held-out Jaccard matches median mined Jaccard to within
+0.01 at every resolution, in either direction, and no finding above 0.5
+collapsed. Generalization tracks support rather than resolution — pooling every
+finding from a run with the floor dropped to 20 sites:
+
+| support | mean drop held out |
+|---|---|
+| 20–500 | +0.035 |
+| 500–1,000 | +0.017 |
+| 1,000–2,500 | +0.003 |
+| 2,500+ | −0.007 |
+
+At `min_support 0.01` every finding on this table rests on at least 288 sites,
+which is the range where the drop has already gone flat. The `min_support` floor
+adopted as a statistical control and defended as a privacy control is also what
+makes fine cut points free.
+
+Measured in `notebooks/cut-resolution.ipynb`, on the 30 teeth columns, whose
+median cardinality is 313. The 16-bucket saturation point is a property of those
+columns and does not transfer to continuous measurements unmeasured.
 
 ### Per-pair disjointness is not a sufficient triviality filter
 

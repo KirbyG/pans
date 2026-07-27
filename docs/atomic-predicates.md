@@ -73,6 +73,12 @@ unreachable. Look at what ReReMi actually produced on the Bio data:
 `99.933` is not a decile boundary. It is a cut point chosen during search,
 positioned exactly where it separates the data best. Pre-binning forecloses that.
 
+What foreclosing it costs, measured on the teeth views in
+`notebooks/cut-resolution.ipynb`: a grid of 4 buckets returns 24 redescriptions
+against full resolution's 73, and 18 against 52 scoring at least 0.5. The cost is
+coverage rather than peak score — the best finding saturates by 16 buckets, and
+resolution beyond that adds findings without raising the ceiling.
+
 **Too fine.** Go the other way and allow every interval `a <= v <= b` and the
 count is d(d+1)/2. For `bio4_TSeason` alone that is **40,414,545 interval
 predicates**, for one column of one view. Materializing a 28,886-bit mask for
