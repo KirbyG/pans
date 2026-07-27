@@ -168,6 +168,23 @@ class MiningParameters:
     max_variables_left: int = 4
     max_variables_right: int = 4
     allow_negation: bool = False
+    forbidden_pairs: frozenset = frozenset()
+    """Column pairs barred from appearing on opposite sides, as frozensets.
+
+    Strictly more expressive than a view partition, which bars every pair
+    within a side and so forces transitivity: a column redundant with one
+    group must be assigned to it wholesale, losing its pairings with the
+    other. A column carrying signal between two instruments has no
+    non-destructive assignment, and those are the columns findings rest on.
+    """
+    incoherent_pairs: frozenset = frozenset()
+    """Column pairs barred from appearing on the *same* side, as frozensets.
+
+    The dual of `forbidden_pairs`, and the one that governs whether a side
+    stays within one instrument. Barring a pair from facing each other does
+    not stop either from sitting beside a column from the other instrument,
+    so cross-side constraints alone cannot keep a description coherent.
+    """
     engine_options: Mapping[str, str] = None
 
     def __post_init__(self):
@@ -178,6 +195,12 @@ class MiningParameters:
         if self.min_support_floor < 1:
             raise ValueError("min_support_floor must be at least 1")
         object.__setattr__(self, "engine_options", dict(self.engine_options or {}))
+        object.__setattr__(
+            self, "forbidden_pairs", frozenset(frozenset(p) for p in self.forbidden_pairs)
+        )
+        object.__setattr__(
+            self, "incoherent_pairs", frozenset(frozenset(p) for p in self.incoherent_pairs)
+        )
 
 
 class Miner(Protocol):

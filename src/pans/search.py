@@ -180,6 +180,8 @@ class GreedyMiner:
             "max_variables_left": str(parameters.max_variables_left),
             "max_variables_right": str(parameters.max_variables_right),
             "allow_negation": str(parameters.allow_negation),
+            "forbidden_pairs": str(len(parameters.forbidden_pairs)),
+            "incoherent_pairs": str(len(parameters.incoherent_pairs)),
             "coarse_cuts": str(COARSE_CUTS),
             "refine_points": str(REFINE_POINTS),
             "refine_shrink": str(REFINE_SHRINK),
@@ -191,6 +193,8 @@ class GreedyMiner:
         for left_name in left:
             for right_name in right:
                 if left_name == right_name:
+                    continue
+                if frozenset((left_name, right_name)) in parameters.forbidden_pairs:
                     continue
                 seeded = self._seed(left_name, right_name, floor, ceiling)
                 if seeded is not None:
@@ -271,7 +275,14 @@ class GreedyMiner:
 
             for name, side in candidates:
                 used = left_used if side == "left" else right_used
+                opposite = right_used if side == "left" else left_used
                 if name in used:
+                    continue
+                if any(
+                    frozenset((name, other)) in parameters.forbidden_pairs for other in opposite
+                ):
+                    continue
+                if any(frozenset((name, other)) in parameters.incoherent_pairs for other in used):
                     continue
                 target = current.right_extent if side == "left" else current.left_extent
                 interval = best_interval(self.columns[name], target)

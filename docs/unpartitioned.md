@@ -123,6 +123,46 @@ The drift is not built out of dependencies. It is built out of ordinary strong
 correlation among columns measuring the same thing, which is not a defect in the
 data and not something to filter away.
 
+## Pairwise constraints are more expressive, and still do not separate
+
+A view partition bars every pair within a side, which forces transitivity: a
+column must be assigned wholesale to one group, losing its pairings with the
+other. A pairwise constraint has no such requirement, so it can bar `AL` from
+pairing with `OL` while still allowing `AL` against a climate column. That is
+strictly more expressive, and it is the right shape for a column that carries
+signal between two instruments.
+
+Rank correlation separates the pair types cleanly on teeth:
+
+| pair type | n | median abs. Spearman | p90 |
+|---|---|---|---|
+| trait ↔ climate | 209 | 0.142 | 0.502 |
+| trait ↔ trait | 55 | 0.212 | 0.577 |
+| climate ↔ climate | 171 | 0.502 | 0.910 |
+
+Both axes were tried. **Cross-side**: bar highly rank-correlated pairs from
+facing each other, on the grounds that they measure the same thing. **Same
+side**: bar weakly correlated pairs from co-occurring, so a description stays
+within one instrument.
+
+| constraint | findings | semantically pure cross-side |
+|---|---|---|
+| none | 447 | 0 |
+| cross-side, threshold 0.8 | 380 | 7 — no cross-domain pairs lost |
+| cross-side, threshold 0.2 | 120 | 15 — but 43% of cross-domain pairs lost |
+| same-side, threshold 0.3 | 445 | 6 |
+
+The cross-side blacklist is *precise*: at thresholds down to 0.8 it blocks no
+cross-domain pair at all. It is also nearly inert, and buying purity means
+lowering the threshold until it destroys the pairs worth keeping.
+
+Both fail for one reason. Whatever the threshold, the pairs it leaves available
+are the cross-instrument pairs with the strongest relationship — and those are
+exactly the pairs a Jaccard-maximising search reaches for first. A correlation
+threshold cannot separate signal from drift, because on this axis they are the
+same measurement. It is the same adversarial concentration seen with derived
+partitions, arriving by a different route.
+
 ## What this does not settle
 
 Whether the correlation structure that makes an instrument cohere is the same
