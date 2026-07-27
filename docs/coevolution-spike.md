@@ -116,14 +116,48 @@ a deterministic coupled hill-climb. Two structurally unrelated searches reaching
 the same failure is evidence about the objective rather than about either
 search.
 
-That is not yet a verdict on population methods. This run has single-objective
-selection and uses the archive as storage — the two components the design above
-names as counterweights to drift, novelty pressure and multi-objective
-selection, are exactly the ones not built. What it establishes is that
-population mechanics alone do not help, which narrows what to build next.
+Speed is the encouraging part: tens of thousands of candidate findings in a few
+minutes, against 439 from the hill-climb in 90 seconds on the same data.
 
-Speed is the encouraging part: 27,383 candidate findings in 214 seconds, against
-439 from the hill-climb in 90 on the same data.
+## With novelty pressure
+
+The run above selects on Jaccard alone, which is not a fair test of a method
+whose named counterweight to drift is novelty. Adding it: behaviour is the
+extent, novelty is mean Jaccard distance to the fifteen nearest behaviours among
+the population and a bounded archive, and selection is Pareto over quality and
+novelty.
+
+| population / generations | | findings | best | median | separated | distinct extents |
+|---|---|---|---|---|---|---|
+| 200 / 200 | quality | 5,911 | 0.776 | 0.391 | 3.1% | 4,641 |
+| 200 / 200 | + novelty | 5,009 | 0.713 | 0.341 | **6.0%** | 3,415 |
+| 400 / 800 | quality | 30,934 | 0.868 | 0.233 | 3.1% | 26,600 |
+| 400 / 800 | + novelty | 41,405 | **0.932** | **0.302** | 2.9% | **30,824** |
+
+At the smaller setting novelty appears to double separation. It does not hold:
+at four times the search the two are indistinguishable, 2.9% against 3.1%. The
+apparent doubling was an under-converged population, and the same setting is
+where the quality-only run also looked best on separation.
+
+At scale novelty improves every other measure — more findings, higher best,
+higher median, more distinct behaviours. It is a strictly better search that
+leaves separation exactly where it was.
+
+## What the spike established
+
+Four mechanisms have now been given a fair test against separation: partitions
+derived from correlation, pairwise bans on both axes, adaptive dominance banning
+with re-seeding, and population coevolution with and without novelty pressure.
+None move it. Supplying the partition moves it to 100%.
+
+The searches involved are structurally unrelated — deterministic coupled
+hill-climbing, and stochastic uncoupled coevolution with a novelty archive. That
+they fail identically is evidence about the objective rather than about search.
+
+Jaccard measures agreement between two extents. Agreement between two
+descriptions of the same instrument is real agreement, and scores as such. No
+amount of search strategy distinguishes it from agreement across instruments,
+because on this measure there is nothing to distinguish.
 
 ## What the spike must answer
 
