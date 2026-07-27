@@ -140,6 +140,7 @@ class GreedyMiner:
     columns: Mapping[str, NumericColumn]
     _resolved: dict = None
     _banned: set = field(default_factory=set)
+    rounds: list = field(default_factory=list)
 
     @classmethod
     def from_arrays(cls, columns: Mapping[str, np.ndarray]) -> "GreedyMiner":
@@ -185,6 +186,8 @@ class GreedyMiner:
             "forbidden_pairs": str(len(parameters.forbidden_pairs)),
             "explore_patience": str(parameters.explore_patience),
             "explore_rounds": str(parameters.explore_rounds),
+            "ban_fraction": str(parameters.ban_fraction),
+            "stop_below_jaccard": str(parameters.stop_below_jaccard),
             "coarse_cuts": str(COARSE_CUTS),
             "refine_points": str(REFINE_POINTS),
             "refine_shrink": str(REFINE_SHRINK),
@@ -197,10 +200,24 @@ class GreedyMiner:
         state = {"leader": None, "streak": 0}
 
         found = []
+        self.rounds = []
         for _ in range(max(1, parameters.explore_rounds)):
             before = len(self._banned)
-            found.extend(self._sweep(left, right, parameters, floor, ceiling, credit, state))
-            if len(self._banned) == before:
+            batch = self._sweep(left, right, parameters, floor, ceiling, credit, state)
+            found.extend(batch)
+            best = max((r.jaccard for r in batch), default=0.0)
+
+            if parameters.ban_fraction and credit:
+                ranked = sorted(credit, key=credit.get, reverse=True)
+                cut = max(1, int(len(ranked) * parameters.ban_fraction))
+                for pair in ranked[:cut]:
+                    self._banned.add(pair)
+                    del credit[pair]
+
+            self.rounds.append({"findings": len(batch), "best": best, "banned": len(self._banned)})
+            if parameters.stop_below_jaccard and best < parameters.stop_below_jaccard:
+                break
+            if not batch or len(self._banned) == before:
                 break
 
         return self._deduplicate(found)
@@ -221,11 +238,13 @@ class GreedyMiner:
                 grown = self._grow(seeded, left, right, parameters, floor, ceiling)
                 found.append(grown)
 
-                if parameters.explore_patience:
+                if parameters.explore_patience or parameters.ban_fraction:
                     for one in grown.left.columns():
                         for other in grown.right.columns():
                             if one != other:
                                 credit[frozenset((one, other))] += grown.jaccard
+                    if not parameters.explore_patience:
+                        continue
                     best = max(credit, key=credit.get)
                     if best == state["leader"]:
                         state["streak"] += 1

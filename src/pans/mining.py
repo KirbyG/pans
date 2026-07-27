@@ -177,6 +177,21 @@ class MiningParameters:
     other. A column carrying signal between two instruments has no
     non-destructive assignment, and those are the columns findings rest on.
     """
+    ban_fraction: float = 0.0
+    """Share of the leading column pairs barred each round, 0 to disable.
+
+    Barring one pair per stability window cannot reach the ban counts needed to
+    change what the search covers: there are thousands of pairs and each ban
+    costs a full window. Barring the leading share in a batch converges in
+    rounds rather than in windows.
+    """
+    stop_below_jaccard: float = 0.0
+    """Stop once a round's best finding falls below this, 0 to disable.
+
+    The termination condition worth having: keep barring and re-seeding until
+    what remains is not worth reporting, rather than until a step budget runs
+    out.
+    """
     explore_rounds: int = 1
     """Sweeps over the seed pairs, so later growth benefits from earlier bans.
 

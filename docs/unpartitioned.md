@@ -138,6 +138,50 @@ independent instrument here, unlike dental morphology against climate. This
 dataset tests whether views cohere, and answers decisively; it is a poor test of
 whether separation is worth pursuing.
 
+## Experiment: burn down to exhaustion, and ask why
+
+Two instruments with a plausible causal direction — 1990 census demographics
+against police-reported offences over 2,215 US communities — barring the leading
+10% of column pairs each round and re-seeding under the accumulated bans, until
+a round's best finding falls below 0.40.
+
+| round | findings | best | barred |
+|---|---|---|---|
+| 1 | 441 | 0.952 | 72 |
+| 3 | 180 | 0.715 | 241 |
+| 5 | 53 | 0.706 | 402 |
+| 8 | 2 | 0.272 | 595 |
+
+1,054 findings, 15 of them separated by instrument. Barring works as intended:
+394 of the 595 barred pairs are within-instrument, so the available pool is
+enriched from 46% cross-instrument to 56%.
+
+**The findings it fails to reach do exist.** Supplying the same partition:
+
+| | findings | best | p90 | median | above 0.70 |
+|---|---|---|---|---|---|
+| partitioned | 53 | 0.867 | 0.799 | 0.680 | 21 |
+
+```sql
+-- J=0.867, 52 of 2,215 communities
+se_population >= 275221 OR se_NumUnderPov >= 51835
+  ↔  crime_rapes >= 216 OR crime_autoTheft >= 3958
+```
+
+So separation is a reachability problem, not an existence one. A cross-instrument
+finding at 0.867 is available throughout, and the unbounded search exhausts
+itself at 0.272 without arriving at it: at every extension step a
+within-instrument column improves Jaccard more than a cross-instrument one, so
+the climb leads away and never returns. Barring pairs prunes the space without
+changing the gradient.
+
+Constraining at seed time is what a partition does, and is why it works where
+barring does not.
+
+Those partitioned findings carry a caveat of their own — support of 52, 61 and
+51 communities, the largest cities. High-scoring cross-instrument structure here
+sits in the small-support regime, where significance testing matters most.
+
 ## Open
 
 Whether separation is the right target at all. It is easy to measure against a
