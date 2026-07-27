@@ -8,6 +8,7 @@ import json
 import pathlib
 import re
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
 
 import numpy as np
 
@@ -20,6 +21,11 @@ GCS = re.compile(r"^gs://([^/]+)/(.+)$")
 # present in the extract and excluded from mining, which is the same distinction
 # an engine's positional variable numbering makes.
 NOT_MINEABLE = frozenset({"id", "identifier", "ids", "longitude", "latitude", "long", "lat"})
+
+# Types whose values an interval predicate can order. Everything else is dropped
+# rather than encoded: turning labels into numbers silently invents an ordering
+# those predicates would then treat as meaningful.
+NUMERIC = frozenset({"INTEGER", "FLOAT", "NUMERIC", "BIGNUMERIC", "BOOLEAN"})
 
 
 def read_spec(location: str, client=None) -> str:
@@ -34,26 +40,63 @@ def read_spec(location: str, client=None) -> str:
     return client.bucket(bucket.group(1)).blob(bucket.group(2)).download_as_text()
 
 
-def read_columns(
-    source: str, client=None, read_as: str = ""
-) -> tuple[dict[str, np.ndarray], list[str]]:
-    """Load a BigQuery table as named float columns.
+@dataclass(frozen=True)
+class TableSchema:
+    """A table's shape, without its values."""
 
-    Returns every numeric column, and separately the subset that is mineable.
-    Non-numeric columns are dropped rather than encoded: turning labels into
-    numbers silently invents an ordering that interval predicates would then
-    treat as meaningful.
+    source: str
+    rows: int
+    numeric: list[str] = field(default_factory=list)
+    """Columns an interval predicate can range over."""
+    non_numeric: list[str] = field(default_factory=list)
+    mineable: list[str] = field(default_factory=list)
+    """The numeric columns a view may claim, identity and geography removed."""
+
+    @property
+    def dropped(self) -> dict[str, str]:
+        """Columns a view can name and not get, each with the reason.
+
+        A spec naming one of these is a different mistake from a spec naming a
+        column that is not there at all, and the caller can only tell which
+        they made if the message says.
+        """
+        reasons = {name: "not numeric" for name in self.non_numeric}
+        claimable = set(self.mineable)
+        reasons.update(
+            {name: "identity or geography" for name in self.numeric if name not in claimable}
+        )
+        return reasons
+
+
+def read_schema(source: str, client=None, read_as: str = "") -> TableSchema:
+    """The table's shape and height, without reading a row.
+
+    Resolving a spec needs this; producing findings needs the values as well.
+    Only the second is expensive, so separating them is what lets a spec be
+    checked in seconds against a table a run would take hours to scan.
     """
     if not TABLE.match(source):
         raise ValueError(f"source must be project.dataset.table, got {source!r}")
 
     client = client or _bigquery_client(read_as)
     table = client.get_table(source)
-    numeric = [
-        field.name
-        for field in table.schema
-        if field.field_type in ("INTEGER", "FLOAT", "NUMERIC", "BIGNUMERIC", "BOOLEAN")
-    ]
+    numeric = [field.name for field in table.schema if field.field_type in NUMERIC]
+    return TableSchema(
+        source=source,
+        rows=table.num_rows or 0,
+        numeric=numeric,
+        non_numeric=[field.name for field in table.schema if field.field_type not in NUMERIC],
+        mineable=[name for name in numeric if name.lower() not in NOT_MINEABLE],
+    )
+
+
+def read_columns(
+    source: str, client=None, read_as: str = ""
+) -> tuple[dict[str, np.ndarray], TableSchema]:
+    """Load a BigQuery table as named float columns, with the schema they came from."""
+    client = client or _bigquery_client(read_as)
+    schema = read_schema(source, client=client)
+    numeric = schema.numeric
     if not numeric:
         raise ValueError(f"{source} has no numeric columns")
 
@@ -68,8 +111,7 @@ def read_columns(
         )
         for name in numeric
     }
-    mineable = [name for name in numeric if name.lower() not in NOT_MINEABLE]
-    return columns, mineable
+    return columns, schema
 
 
 def _bigquery_client(read_as: str = ""):
@@ -130,16 +172,29 @@ def as_records(
     return records
 
 
-def write_records(destination: str, records: Sequence[Mapping], client=None) -> str:
-    """Write findings to a bucket object or a BigQuery table."""
-    bucket = GCS.match(destination)
-    if bucket:
-        return _write_gcs(bucket.group(1), bucket.group(2), records, client)
+def check_destination(destination: str) -> str:
+    """Name the form the destination takes, or raise saying it takes neither.
+
+    Called before a run rather than at the write that ends it: a destination
+    with a typo in it is the one configuration error that costs the whole job,
+    since the findings are gone by the time the write refuses them.
+    """
+    if GCS.match(destination):
+        return "bucket object"
     if TABLE.match(destination):
-        return _write_bigquery(destination, records, client)
+        return "BigQuery table"
     raise ValueError(
         f"destination must be gs://bucket/object or project.dataset.table, got {destination!r}"
     )
+
+
+def write_records(destination: str, records: Sequence[Mapping], client=None) -> str:
+    """Write findings to a bucket object or a BigQuery table."""
+    check_destination(destination)
+    bucket = GCS.match(destination)
+    if bucket:
+        return _write_gcs(bucket.group(1), bucket.group(2), records, client)
+    return _write_bigquery(destination, records, client)
 
 
 def _write_gcs(bucket_name: str, object_name: str, records, client=None) -> str:

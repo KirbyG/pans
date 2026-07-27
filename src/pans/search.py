@@ -163,17 +163,7 @@ class GreedyMiner:
         and disjointness is enforced per redescription rather than globally.
         """
         size = next(iter(self.columns.values())).size
-        fraction = (
-            int(parameters.min_support * size)
-            if parameters.min_support < 1
-            else int(parameters.min_support)
-        )
-        floor = max(fraction, parameters.min_support_floor)
-        ceiling = size - (
-            int(parameters.min_uncovered * size)
-            if parameters.min_uncovered < 1
-            else int(parameters.min_uncovered)
-        )
+        floor, ceiling = parameters.support_bounds(size)
         self._resolved = {
             "min_support": str(parameters.min_support),
             "min_support_entities": str(floor),

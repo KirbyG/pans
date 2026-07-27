@@ -18,7 +18,7 @@ column, produces findings that look valid and are not.
 """
 
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 
 import yaml
@@ -67,13 +67,21 @@ class ViewSpec:
             raise SpecError(f"{where}: give exactly one of columns, prefix, pattern or rest")
         return spec
 
-    def select(self, available: Sequence[str], claimed: Sequence[str]) -> list[str]:
+    def select(
+        self,
+        available: Sequence[str],
+        claimed: Sequence[str],
+        dropped: Mapping[str, str] | None = None,
+    ) -> list[str]:
         if self.rest:
             return [c for c in available if c not in set(claimed)]
         if self.columns:
             missing = [c for c in self.columns if c not in set(available)]
             if missing:
-                raise SpecError(f"columns not in the table, or not mineable: {missing}")
+                reasons = ", ".join(
+                    f"{c} ({(dropped or {}).get(c, 'not in the table')})" for c in missing
+                )
+                raise SpecError(f"columns unavailable: {reasons}")
             return list(self.columns)
         if self.prefix:
             return [c for c in available if c.startswith(self.prefix)]
@@ -129,20 +137,23 @@ class JobSpec:
             read_as=str(raw.get("read_as", "")),
         )
 
-    def resolve(self, mineable: Sequence[str]) -> tuple[list[str], list[str]]:
+    def resolve(
+        self, mineable: Sequence[str], dropped: Mapping[str, str] | None = None
+    ) -> tuple[list[str], list[str]]:
         """Which columns each view covers, checked against the real schema.
 
         Returns the two column lists. Raises rather than guessing when a view
         is empty or the two overlap, since either produces output that looks
-        well formed and is not.
+        well formed and is not. `dropped` maps a column present in the table
+        but not mineable to the reason, so naming one says which mistake it is.
         """
         # A `rest` view is resolved second, so it can take what the other left.
         if self.right.rest:
-            left = self.left.select(mineable, [])
-            right = self.right.select(mineable, left)
+            left = self.left.select(mineable, [], dropped)
+            right = self.right.select(mineable, left, dropped)
         else:
-            right = self.right.select(mineable, [])
-            left = self.left.select(mineable, right)
+            right = self.right.select(mineable, [], dropped)
+            left = self.left.select(mineable, right, dropped)
 
         for name, chosen in (("left", left), ("right", right)):
             if not chosen:

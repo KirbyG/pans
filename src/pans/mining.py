@@ -227,6 +227,20 @@ class MiningParameters:
             self, "forbidden_pairs", frozenset(frozenset(p) for p in self.forbidden_pairs)
         )
 
+    def support_bounds(self, size: int) -> tuple[int, int]:
+        """Entities a finding must cover, at least and at most, over `size` rows.
+
+        `min_support` and `min_uncovered` are fractions below 1 and counts at or
+        above it, so neither means anything in entities until the table's height
+        is known. Resolving them here rather than inside the search is what lets
+        a spec be checked against a table without reading its values.
+        """
+        fraction = int(self.min_support * size) if self.min_support < 1 else int(self.min_support)
+        uncovered = (
+            int(self.min_uncovered * size) if self.min_uncovered < 1 else int(self.min_uncovered)
+        )
+        return max(fraction, self.min_support_floor), size - uncovered
+
 
 class Miner(Protocol):
     """Whatever performs the search.

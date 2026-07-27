@@ -6,7 +6,8 @@ spec, mines, writes findings to the destination the spec names, and exits.
     PANS_SPEC   path to a job spec, `gs://bucket/spec.yaml` or a local file
 
 The spec carries everything else. See `pans.spec` for its shape, and
-`docs/architecture.md` for why the surface is job-shaped.
+`docs/architecture.md` for why the surface is job-shaped. `pans.check` resolves
+the same spec against the same table without mining, which takes seconds.
 """
 
 import json
@@ -24,24 +25,27 @@ def main(argv=None) -> int:
 
     from pans.search import GreedyMiner
     from pans.spec import JobSpec, SpecError, describe
-    from pans.warehouse import as_records, read_columns, read_spec, write_records
+    from pans.warehouse import as_records, check_destination, read_columns, read_spec, write_records
 
+    # The destination is checked before the run, not at the write that ends it:
+    # by then the findings a typo would refuse are hours old and unrepeatable.
     try:
         spec = JobSpec.parse(read_spec(location))
-    except (SpecError, OSError) as error:
+        check_destination(spec.destination)
+    except (SpecError, ValueError, OSError) as error:
         print(f"spec error: {error}", file=sys.stderr)
         return 2
 
     started = time.monotonic()
-    columns, mineable = read_columns(spec.source, read_as=spec.read_as)
+    columns, schema = read_columns(spec.source, read_as=spec.read_as)
 
     try:
-        left, right = spec.resolve(mineable)
+        left, right = spec.resolve(schema.mineable, schema.dropped)
     except SpecError as error:
         print(f"spec does not fit the table: {error}", file=sys.stderr)
         return 2
 
-    print(describe(spec, left, right, mineable), flush=True)
+    print(describe(spec, left, right, schema.mineable), flush=True)
 
     miner = GreedyMiner.from_arrays(columns)
     found = miner.mine(left, right, spec.parameters)
