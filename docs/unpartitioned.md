@@ -163,7 +163,45 @@ threshold cannot separate signal from drift, because on this axis they are the
 same measurement. It is the same adversarial concentration seen with derived
 partitions, arriving by a different route.
 
-## What this does not settle
+## Barring whatever keeps winning
+
+The constraints above are static, computed from column statistics before the
+search. An adaptive alternative never classifies a pair at all: accumulate
+credit per column pair as findings are produced — each redescription adds its
+Jaccard to every pairing of a left-side column with a right-side one — and when
+one pair holds the lead for `explore_patience` consecutive steps, bar it and
+continue.
+
+On teeth, with no knowledge of what any column means:
+
+| patience | findings | best | median | most-used column | top-3 share | distinct column pairs | banned |
+|---|---|---|---|---|---|---|---|
+| off | 447 | 1.000 | 0.814 | 137× | 18% | 401 | 0 |
+| 50 | 444 | 1.000 | 0.809 | 114× | 15% | 404 | 4 |
+| 20 | 439 | 1.000 | 0.795 | 107× | 15% | 407 | 14 |
+| 10 | 423 | 1.000 | 0.765 | 118× | 15% | 415 | 29 |
+| 5 | 395 | 0.942 | 0.730 | 96× | 14% | 419 | 59 |
+
+Every measure of concentration falls monotonically and every measure of coverage
+rises, with median Jaccard paid out in exchange — which is what an explore
+against exploit dial is supposed to look like.
+
+What it bars is sensible without being told anything. At patience 20 the barred
+pairs include `MEAN_HYP_1` with `MEAN_HYP_3`, `MEAN_FCT_CM` with `MEAN_FCT_OT`,
+`bio10_TMeanWarmQuarter` with `bio5_TMaxWarmM` — pairs of columns measuring the
+same thing, identified from their dominance in the output rather than from any
+threshold on their correlation.
+
+At patience 5 the best score falls from 1.000 to 0.942, because the
+compositional identity that held rank 1 is among the pairs barred. Dominance is
+a good enough proxy for arithmetic that a dependency detector was not needed to
+displace it.
+
+It does not produce descriptions that separate by instrument. That was never
+what it constrains: it governs which columns may face each other, while
+separation is a property of which columns may sit *together*. Those are
+different axes, and the concentration result stands independently of the
+separation one.
 
 Whether the correlation structure that makes an instrument cohere is the same
 structure that makes a redescription uninteresting. They look alike here, and

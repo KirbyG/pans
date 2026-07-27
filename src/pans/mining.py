@@ -177,6 +177,19 @@ class MiningParameters:
     other. A column carrying signal between two instruments has no
     non-destructive assignment, and those are the columns findings rest on.
     """
+    explore_patience: int = 0
+    """Steps a column pair may stay dominant before it is barred, 0 to disable.
+
+    Credit accumulates per column pair: after each redescription, every pair of
+    an atom's column on the left with one on the right gains that
+    redescription's Jaccard, so a pair earns in proportion to how often and how
+    strongly it appears. When one pair holds the lead for this many consecutive
+    steps it is barred and the search continues without it.
+
+    This never decides whether a pair is redundant or informative, which is the
+    judgement correlation could not make. It only refuses to let any one pair
+    keep winning.
+    """
     incoherent_pairs: frozenset = frozenset()
     """Column pairs barred from appearing on the *same* side, as frozensets.
 

@@ -12,8 +12,9 @@ a fixed view partition, so a column is available to one side exactly while the
 other is not using it.
 """
 
+import collections
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 
@@ -138,6 +139,7 @@ class GreedyMiner:
 
     columns: Mapping[str, NumericColumn]
     _resolved: dict = None
+    _banned: set = field(default_factory=set)
 
     @classmethod
     def from_arrays(cls, columns: Mapping[str, np.ndarray]) -> "GreedyMiner":
@@ -182,6 +184,7 @@ class GreedyMiner:
             "allow_negation": str(parameters.allow_negation),
             "forbidden_pairs": str(len(parameters.forbidden_pairs)),
             "incoherent_pairs": str(len(parameters.incoherent_pairs)),
+            "explore_patience": str(parameters.explore_patience),
             "coarse_cuts": str(COARSE_CUTS),
             "refine_points": str(REFINE_POINTS),
             "refine_shrink": str(REFINE_SHRINK),
@@ -189,16 +192,38 @@ class GreedyMiner:
             **dict(parameters.engine_options),
         }
 
+        self._banned = set()
+        credit = collections.defaultdict(float)
+        leader, streak = None, 0
+
         found = []
         for left_name in left:
             for right_name in right:
                 if left_name == right_name:
                     continue
-                if frozenset((left_name, right_name)) in parameters.forbidden_pairs:
+                pair = frozenset((left_name, right_name))
+                if pair in parameters.forbidden_pairs or pair in self._banned:
                     continue
                 seeded = self._seed(left_name, right_name, floor, ceiling)
-                if seeded is not None:
-                    found.append(self._grow(seeded, left, right, parameters, floor, ceiling))
+                if seeded is None:
+                    continue
+                grown = self._grow(seeded, left, right, parameters, floor, ceiling)
+                found.append(grown)
+
+                if parameters.explore_patience:
+                    for one in grown.left.columns():
+                        for other in grown.right.columns():
+                            if one != other:
+                                credit[frozenset((one, other))] += grown.jaccard
+                    best = max(credit, key=credit.get)
+                    if best == leader:
+                        streak += 1
+                        if streak >= parameters.explore_patience:
+                            self._banned.add(best)
+                            del credit[best]
+                            leader, streak = None, 0
+                    else:
+                        leader, streak = best, 1
 
         return self._deduplicate(found)
 
@@ -283,6 +308,8 @@ class GreedyMiner:
                 ):
                     continue
                 if any(frozenset((name, other)) in parameters.incoherent_pairs for other in used):
+                    continue
+                if any(frozenset((name, other)) in self._banned for other in opposite):
                     continue
                 target = current.right_extent if side == "left" else current.left_extent
                 interval = best_interval(self.columns[name], target)
