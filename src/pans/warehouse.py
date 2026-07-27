@@ -30,6 +30,11 @@ NUMERIC = frozenset({"INTEGER", "FLOAT", "NUMERIC", "BIGNUMERIC", "BOOLEAN"})
 
 def read_spec(location: str, client=None) -> str:
     """Fetch a job spec from a bucket object or the local filesystem."""
+    return read_text(location, client)
+
+
+def read_text(location: str, client=None) -> str:
+    """Fetch a bucket object or a local file as text."""
     bucket = GCS.match(location)
     if not bucket:
         return pathlib.Path(location).read_text()
@@ -38,6 +43,40 @@ def read_spec(location: str, client=None) -> str:
 
     client = client or storage.Client()
     return client.bucket(bucket.group(1)).blob(bucket.group(2)).download_as_text()
+
+
+def read_findings(location: str, client=None) -> list[dict]:
+    """Read back what a run wrote, from either destination form.
+
+    `write_records` accepts a bucket object or a table, so a reader that
+    handles one of them is a trap: the destination that works when the job is
+    submitted stops working when the findings are collected.
+    """
+    if TABLE.match(location):
+        return _read_bigquery_findings(location, client)
+
+    records = [
+        json.loads(line) for line in read_text(location, client).splitlines() if line.strip()
+    ]
+    return sorted(records, key=lambda record: record.get("rank", 0))
+
+
+def _read_bigquery_findings(table: str, client=None) -> list[dict]:
+    from google.cloud import bigquery
+
+    client = client or bigquery.Client()
+    rows = client.query(f"SELECT * FROM `{table}` ORDER BY rank").result()  # noqa: S608
+    # `resolved_parameters` is a JSON string in a table and a mapping in a
+    # bucket object, because a table column cannot hold an open-ended mapping.
+    # The reader is given the same shape either way.
+    records = []
+    for row in rows:
+        record = dict(row)
+        parameters = record.get("resolved_parameters")
+        if isinstance(parameters, str):
+            record["resolved_parameters"] = json.loads(parameters)
+        records.append(record)
+    return records
 
 
 @dataclass(frozen=True)
