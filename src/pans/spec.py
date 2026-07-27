@@ -1,0 +1,170 @@
+"""The job specification: what a caller hands the miner.
+
+A spec names a table already in the warehouse, says which columns form which
+view, and says where findings go. The miner never copies or uploads data — it
+is given an address and reads in place.
+
+    source: my-project.analytics.communities
+    views:
+      left:  {prefix: "census_"}
+      right: {prefix: "crime_"}
+    destination: gs://my-bucket/findings.jsonl
+    parameters:
+      min_support: 0.02
+
+Views are resolved against the table's real schema rather than trusted, because
+a view naming a column that does not exist, or two views claiming the same
+column, produces findings that look valid and are not.
+"""
+
+import re
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+
+import yaml
+
+from pans.mining import MiningParameters
+
+TABLE = re.compile(r"^[\w-]+\.[\w-]+\.[\w-]+$")
+
+
+class SpecError(ValueError):
+    """The spec is malformed, or does not fit the table it names."""
+
+
+@dataclass(frozen=True)
+class ViewSpec:
+    """How one view selects its columns.
+
+    Exactly one of `columns`, `prefix` or `pattern` may be given, or `rest`,
+    which takes every column the other view did not claim.
+    """
+
+    columns: tuple[str, ...] = ()
+    prefix: str = ""
+    pattern: str = ""
+    rest: bool = False
+
+    @classmethod
+    def parse(cls, raw, where: str) -> "ViewSpec":
+        if isinstance(raw, list):
+            return cls(columns=tuple(str(c) for c in raw))
+        if not isinstance(raw, dict):
+            raise SpecError(f"{where}: expected a list of columns or a mapping")
+
+        unknown = set(raw) - {"columns", "prefix", "pattern", "rest"}
+        if unknown:
+            raise SpecError(f"{where}: unknown keys {sorted(unknown)}")
+
+        spec = cls(
+            columns=tuple(str(c) for c in raw.get("columns", ())),
+            prefix=str(raw.get("prefix", "")),
+            pattern=str(raw.get("pattern", "")),
+            rest=bool(raw.get("rest", False)),
+        )
+        given = [bool(spec.columns), bool(spec.prefix), bool(spec.pattern), spec.rest]
+        if sum(given) != 1:
+            raise SpecError(f"{where}: give exactly one of columns, prefix, pattern or rest")
+        return spec
+
+    def select(self, available: Sequence[str], claimed: Sequence[str]) -> list[str]:
+        if self.rest:
+            return [c for c in available if c not in set(claimed)]
+        if self.columns:
+            missing = [c for c in self.columns if c not in set(available)]
+            if missing:
+                raise SpecError(f"columns not in the table, or not mineable: {missing}")
+            return list(self.columns)
+        if self.prefix:
+            return [c for c in available if c.startswith(self.prefix)]
+        return [c for c in available if re.search(self.pattern, c)]
+
+
+@dataclass(frozen=True)
+class JobSpec:
+    source: str
+    destination: str
+    left: ViewSpec
+    right: ViewSpec
+    parameters: MiningParameters = field(default_factory=MiningParameters)
+    read_as: str = ""
+    """Service account to impersonate, for a table owned by another org."""
+
+    @classmethod
+    def parse(cls, text: str) -> "JobSpec":
+        try:
+            raw = yaml.safe_load(text)
+        except yaml.YAMLError as error:
+            raise SpecError(f"not valid YAML: {error}") from error
+        if not isinstance(raw, dict):
+            raise SpecError("spec must be a mapping")
+
+        for required in ("source", "destination", "views"):
+            if required not in raw:
+                raise SpecError(f"missing required key: {required}")
+        if not TABLE.match(str(raw["source"])):
+            raise SpecError(f"source must be project.dataset.table, got {raw['source']!r}")
+
+        views = raw["views"]
+        if not isinstance(views, dict) or {"left", "right"} - set(views):
+            raise SpecError("views must be a mapping with keys left and right")
+
+        left = ViewSpec.parse(views["left"], "views.left")
+        right = ViewSpec.parse(views["right"], "views.right")
+        if left.rest and right.rest:
+            raise SpecError("only one view may be rest")
+
+        supplied = raw.get("parameters") or {}
+        allowed = set(MiningParameters.__dataclass_fields__)
+        unknown = set(supplied) - allowed
+        if unknown:
+            raise SpecError(f"unknown parameters {sorted(unknown)}")
+
+        return cls(
+            source=str(raw["source"]),
+            destination=str(raw["destination"]),
+            left=left,
+            right=right,
+            parameters=MiningParameters(**supplied),
+            read_as=str(raw.get("read_as", "")),
+        )
+
+    def resolve(self, mineable: Sequence[str]) -> tuple[list[str], list[str]]:
+        """Which columns each view covers, checked against the real schema.
+
+        Returns the two column lists. Raises rather than guessing when a view
+        is empty or the two overlap, since either produces output that looks
+        well formed and is not.
+        """
+        # A `rest` view is resolved second, so it can take what the other left.
+        if self.right.rest:
+            left = self.left.select(mineable, [])
+            right = self.right.select(mineable, left)
+        else:
+            right = self.right.select(mineable, [])
+            left = self.left.select(mineable, right)
+
+        for name, chosen in (("left", left), ("right", right)):
+            if not chosen:
+                raise SpecError(f"view {name} matches no mineable column")
+
+        overlap = sorted(set(left) & set(right))
+        if overlap:
+            raise SpecError(f"views overlap on {overlap}; they must be disjoint")
+
+        return left, right
+
+    def unassigned(self, mineable: Sequence[str]) -> list[str]:
+        """Mineable columns neither view claims. Not an error, but worth saying."""
+        left, right = self.resolve(mineable)
+        return [c for c in mineable if c not in set(left) | set(right)]
+
+
+def describe(
+    spec: JobSpec, left: Sequence[str], right: Sequence[str], mineable: Sequence[str]
+) -> str:
+    """A line a caller can check their intent against before a long run."""
+    idle = spec.unassigned(mineable)
+    return f"{spec.source}: {len(left)} left + {len(right)} right of {len(mineable)} mineable" + (
+        f", {len(idle)} unassigned" if idle else ""
+    )

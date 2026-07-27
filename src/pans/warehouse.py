@@ -5,6 +5,7 @@ tests, do not depend on them.
 """
 
 import json
+import pathlib
 import re
 from collections.abc import Mapping, Sequence
 
@@ -21,7 +22,21 @@ GCS = re.compile(r"^gs://([^/]+)/(.+)$")
 NOT_MINEABLE = frozenset({"id", "identifier", "ids", "longitude", "latitude", "long", "lat"})
 
 
-def read_columns(source: str, client=None) -> tuple[dict[str, np.ndarray], list[str]]:
+def read_spec(location: str, client=None) -> str:
+    """Fetch a job spec from a bucket object or the local filesystem."""
+    bucket = GCS.match(location)
+    if not bucket:
+        return pathlib.Path(location).read_text()
+
+    from google.cloud import storage
+
+    client = client or storage.Client()
+    return client.bucket(bucket.group(1)).blob(bucket.group(2)).download_as_text()
+
+
+def read_columns(
+    source: str, client=None, read_as: str = ""
+) -> tuple[dict[str, np.ndarray], list[str]]:
     """Load a BigQuery table as named float columns.
 
     Returns every numeric column, and separately the subset that is mineable.
@@ -32,9 +47,7 @@ def read_columns(source: str, client=None) -> tuple[dict[str, np.ndarray], list[
     if not TABLE.match(source):
         raise ValueError(f"source must be project.dataset.table, got {source!r}")
 
-    from google.cloud import bigquery
-
-    client = client or bigquery.Client()
+    client = client or _bigquery_client(read_as)
     table = client.get_table(source)
     numeric = [
         field.name
@@ -57,6 +70,31 @@ def read_columns(source: str, client=None) -> tuple[dict[str, np.ndarray], list[
     }
     mineable = [name for name in numeric if name.lower() not in NOT_MINEABLE]
     return columns, mineable
+
+
+def _bigquery_client(read_as: str = ""):
+    """A client, impersonating another service account when asked.
+
+    Reading a table owned by another organisation is a permissions question,
+    not a data-movement one: the caller grants a service account read access
+    and names it here, and nothing is copied.
+    """
+    from google.cloud import bigquery
+
+    if not read_as:
+        return bigquery.Client()
+
+    import google.auth
+    from google.auth import impersonated_credentials
+
+    source, _ = google.auth.default()
+    return bigquery.Client(
+        credentials=impersonated_credentials.Credentials(
+            source_credentials=source,
+            target_principal=read_as,
+            target_scopes=["https://www.googleapis.com/auth/cloud-platform"],
+        )
+    )
 
 
 def as_records(
