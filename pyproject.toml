@@ -12,6 +12,17 @@ dependencies = [
 
 [dependency-groups]
 dev = ["pytest>=8.0", "ruff>=0.9"]
+# Extended runs live in notebooks, driven over the Jupyter MCP server. The
+# jupyterlab and jupyter-collaboration versions are the pair that server pins;
+# the collaboration stack and pycrdt track each other closely enough that
+# floating them breaks the connection rather than the install.
+notebook = [
+    "jupyterlab==4.4.1",
+    "jupyter-collaboration==4.0.2",
+    "jupyter-mcp-tools>=0.1.4",
+    "ipykernel",
+    "pycrdt",
+]
 
 [build-system]
 requires = ["hatchling"]
