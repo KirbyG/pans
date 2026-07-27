@@ -233,6 +233,30 @@ def as_records(
     return records
 
 
+def write_status(location: str, record: Mapping, client=None) -> str:
+    """Write a run's terminal record, to a bucket object or a local file.
+
+    Written on every outcome, including the ones that produce no findings.
+    Local paths are supported because the record is the thing a test wants to
+    read back, and mocking a bucket to assert on it proves less than writing it.
+    """
+    body = json.dumps(dict(record), sort_keys=True, indent=1, default=str)
+    bucket = GCS.match(location)
+    if not bucket:
+        path = pathlib.Path(location)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(body)
+        return location
+
+    from google.cloud import storage
+
+    client = client or storage.Client()
+    client.bucket(bucket.group(1)).blob(bucket.group(2)).upload_from_string(
+        body, content_type="application/json"
+    )
+    return location
+
+
 def check_destination(destination: str) -> str:
     """Name the form the destination takes, or raise saying it takes neither.
 

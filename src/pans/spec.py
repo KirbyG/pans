@@ -105,9 +105,23 @@ class JobSpec:
     """
     key: str = ""
     """Column the emitted `SELECT` returns. Resolved from the schema if unset."""
+    status: str = ""
+    """Where the run's terminal record goes. Defaults beside a bucket destination."""
     parameters: MiningParameters = field(default_factory=MiningParameters)
     read_as: str = ""
     """Service account to impersonate, for a table owned by another org."""
+
+    def status_destination(self) -> str:
+        """Where the terminal record goes, or `""` if nowhere.
+
+        A run that fails writes no findings, so without this it ends in
+        silence — and silence is indistinguishable from a run still going. A
+        bucket destination gets a sibling by default; a table destination has
+        no natural sibling, so that case has to say where.
+        """
+        if self.status:
+            return self.status
+        return f"{self.destination}.status.json" if self.destination.startswith("gs://") else ""
 
     def resolve_key(self, candidates: Sequence[str], columns: Sequence[str]) -> str:
         """The key column, or `""` meaning select every column.
@@ -166,6 +180,7 @@ class JobSpec:
             right=right,
             shared=shared,
             key=str(raw.get("key", "")),
+            status=str(raw.get("status", "")),
             parameters=MiningParameters(**supplied),
             read_as=str(raw.get("read_as", "")),
         )
