@@ -66,7 +66,12 @@ def examine(spec: JobSpec, schema: TableSchema) -> Report:
         left, right = [], []
         problems.append(str(error))
 
-    if left and right:
+    if left and right and spec.shared:
+        # One pool, so printing it twice would suggest a partition there is not.
+        lines += _block("both sides", "every mineable column", left)
+        lines.append("            disjointness enforced per redescription")
+        lines.append("")
+    elif left and right:
         lines += _block("left", _selector(spec.left), left)
         lines += _block("right", _selector(spec.right), right)
         idle = [c for c in schema.mineable if c not in set(left) | set(right)]

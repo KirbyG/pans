@@ -124,3 +124,36 @@ def test_malformed_specs_say_what_is_wrong(text, message):
 def test_unknown_parameter_is_rejected_rather_than_ignored():
     with pytest.raises(SpecError, match="unknown parameters"):
         JobSpec.parse(MINIMAL + "parameters:\n  min_supprot: 0.05\n")
+
+
+def test_views_all_draws_both_sides_from_every_mineable_column():
+    spec = JobSpec.parse(
+        MINIMAL.replace(
+            'views:\n  left:  {prefix: "census_"}\n  right: {prefix: "crime_"}', "views: all"
+        )
+    )
+    left, right = spec.resolve(MINEABLE)
+
+    assert spec.shared
+    assert left == right == MINEABLE, "one pool; the miner enforces disjointness per pair"
+    assert spec.unassigned(MINEABLE) == []
+
+
+def test_views_all_is_the_only_string_form_accepted():
+    with pytest.raises(SpecError, match='views as a string must be "all"'):
+        JobSpec.parse(
+            MINIMAL.replace(
+                'views:\n  left:  {prefix: "census_"}\n  right: {prefix: "crime_"}',
+                "views: everything",
+            )
+        )
+
+
+def test_views_all_still_needs_a_mineable_column():
+    spec = JobSpec.parse(
+        MINIMAL.replace(
+            'views:\n  left:  {prefix: "census_"}\n  right: {prefix: "crime_"}', "views: all"
+        )
+    )
+    with pytest.raises(SpecError, match="no mineable columns"):
+        spec.resolve([])

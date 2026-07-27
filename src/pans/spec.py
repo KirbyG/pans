@@ -92,8 +92,17 @@ class ViewSpec:
 class JobSpec:
     source: str
     destination: str
-    left: ViewSpec
-    right: ViewSpec
+    left: ViewSpec = field(default_factory=ViewSpec)
+    right: ViewSpec = field(default_factory=ViewSpec)
+    shared: bool = False
+    """`views: all` — both sides drawn from every mineable column.
+
+    Disjointness is then enforced per redescription rather than per view, which
+    is strictly more general: a fixed partition bars every pair within a side,
+    so a column redundant with one group must be assigned to it wholesale and
+    loses its pairings with the other. `left` and `right` are unused in this
+    mode. See `docs/unpartitioned.md`.
+    """
     parameters: MiningParameters = field(default_factory=MiningParameters)
     read_as: str = ""
     """Service account to impersonate, for a table owned by another org."""
@@ -114,13 +123,18 @@ class JobSpec:
             raise SpecError(f"source must be project.dataset.table, got {raw['source']!r}")
 
         views = raw["views"]
-        if not isinstance(views, dict) or {"left", "right"} - set(views):
-            raise SpecError("views must be a mapping with keys left and right")
-
-        left = ViewSpec.parse(views["left"], "views.left")
-        right = ViewSpec.parse(views["right"], "views.right")
-        if left.rest and right.rest:
-            raise SpecError("only one view may be rest")
+        shared = isinstance(views, str)
+        if shared and views.strip() != "all":
+            raise SpecError(f'views as a string must be "all", got {views!r}')
+        if not shared:
+            if not isinstance(views, dict) or {"left", "right"} - set(views):
+                raise SpecError('views must be "all", or a mapping with keys left and right')
+            left = ViewSpec.parse(views["left"], "views.left")
+            right = ViewSpec.parse(views["right"], "views.right")
+            if left.rest and right.rest:
+                raise SpecError("only one view may be rest")
+        else:
+            left = right = ViewSpec()
 
         supplied = raw.get("parameters") or {}
         allowed = set(MiningParameters.__dataclass_fields__)
@@ -133,6 +147,7 @@ class JobSpec:
             destination=str(raw["destination"]),
             left=left,
             right=right,
+            shared=shared,
             parameters=MiningParameters(**supplied),
             read_as=str(raw.get("read_as", "")),
         )
@@ -147,6 +162,15 @@ class JobSpec:
         well formed and is not. `dropped` maps a column present in the table
         but not mineable to the reason, so naming one says which mistake it is.
         """
+        # Both sides draw from the whole pool, and the overlap check below would
+        # reject that — it is checking for an *accidental* overlap between two
+        # views meant to be distinct. Here the overlap is the point, and the
+        # miner enforces disjointness per redescription instead.
+        if self.shared:
+            if not mineable:
+                raise SpecError(f"{self.source} has no mineable columns")
+            return list(mineable), list(mineable)
+
         # A `rest` view is resolved second, so it can take what the other left.
         if self.right.rest:
             left = self.left.select(mineable, [], dropped)
