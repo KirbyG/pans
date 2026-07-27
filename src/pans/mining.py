@@ -190,6 +190,14 @@ class MiningParameters:
     judgement correlation could not make. It only refuses to let any one pair
     keep winning.
     """
+    incoherent_pairs: frozenset = frozenset()
+    """Column pairs barred from appearing on the *same* side, as frozensets.
+
+    The dual of `forbidden_pairs`, and the one that governs whether a side
+    stays within one instrument. Barring a pair from facing each other does
+    not stop either from sitting beside a column from the other instrument,
+    so cross-side constraints alone cannot keep a description coherent.
+    """
     engine_options: Mapping[str, str] = None
 
     def __post_init__(self):
@@ -202,6 +210,9 @@ class MiningParameters:
         object.__setattr__(self, "engine_options", dict(self.engine_options or {}))
         object.__setattr__(
             self, "forbidden_pairs", frozenset(frozenset(p) for p in self.forbidden_pairs)
+        )
+        object.__setattr__(
+            self, "incoherent_pairs", frozenset(frozenset(p) for p in self.incoherent_pairs)
         )
 
 

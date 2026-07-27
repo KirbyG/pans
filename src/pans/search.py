@@ -183,6 +183,7 @@ class GreedyMiner:
             "max_variables_right": str(parameters.max_variables_right),
             "allow_negation": str(parameters.allow_negation),
             "forbidden_pairs": str(len(parameters.forbidden_pairs)),
+            "incoherent_pairs": str(len(parameters.incoherent_pairs)),
             "explore_patience": str(parameters.explore_patience),
             "coarse_cuts": str(COARSE_CUTS),
             "refine_points": str(REFINE_POINTS),
@@ -305,6 +306,8 @@ class GreedyMiner:
                 if any(
                     frozenset((name, other)) in parameters.forbidden_pairs for other in opposite
                 ):
+                    continue
+                if any(frozenset((name, other)) in parameters.incoherent_pairs for other in used):
                     continue
                 if any(frozenset((name, other)) in self._banned for other in opposite):
                     continue
