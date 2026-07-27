@@ -14,3 +14,8 @@ data/
 *.json.key
 .env
 .DS_Store
+
+# Jupyter: collaboration store and checkpoints are per-machine state
+.jupyter/
+.jupyter_ystore.db
+.ipynb_checkpoints/
