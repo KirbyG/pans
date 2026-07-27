@@ -15,6 +15,10 @@ override per execution:
     PANS_MIN_UNCOVERED    default 0.05
     PANS_MAX_VARS_LEFT    default 4
     PANS_MAX_VARS_RIGHT   default 4
+    PANS_EXPLORE_PATIENCE default 0, off
+    PANS_EXPLORE_ROUNDS   default 1
+    PANS_SWEEP            comma-separated values, one per parallel task
+    PANS_SWEEP_OVER       which variable the sweep sets, default patience
 
 Naming the same columns on both sides, or `*` for both, is how per-pair
 attribute disjointness is requested.
@@ -39,7 +43,24 @@ class JobConfig:
 
     @classmethod
     def from_environment(cls, environment=None) -> "JobConfig":
-        env = os.environ if environment is None else environment
+        env = dict(os.environ if environment is None else environment)
+
+        # A parameter sweep runs as one execution of many tasks: PANS_SWEEP
+        # lists the values, and each task takes the one at its own index. The
+        # destination is suffixed to match, so results do not overwrite.
+        sweep = env.get("PANS_SWEEP", "").strip()
+        if sweep:
+            values = [v.strip() for v in sweep.split(",") if v.strip()]
+            index = int(env.get("CLOUD_RUN_TASK_INDEX", 0))
+            if index >= len(values):
+                raise ValueError(f"task {index} has no value in a sweep of {len(values)}")
+            name = env.get("PANS_SWEEP_OVER", "PANS_EXPLORE_PATIENCE")
+            env[name] = values[index]
+            destination = env.get("PANS_DESTINATION", "")
+            stem, _, suffix = destination.rpartition(".")
+            env["PANS_DESTINATION"] = (
+                f"{stem}-{name.split('_')[-1].lower()}{values[index]}.{suffix}"
+            )
         missing = [k for k in ("PANS_SOURCE", "PANS_DESTINATION") if not env.get(k)]
         if missing:
             raise ValueError(f"missing required configuration: {', '.join(missing)}")
@@ -52,6 +73,8 @@ class JobConfig:
             parameters=MiningParameters(
                 min_support=float(env.get("PANS_MIN_SUPPORT", 0.01)),
                 min_support_floor=int(env.get("PANS_MIN_SUPPORT_FLOOR", 20)),
+                explore_patience=int(env.get("PANS_EXPLORE_PATIENCE", 0)),
+                explore_rounds=int(env.get("PANS_EXPLORE_ROUNDS", 1)),
                 min_uncovered=float(env.get("PANS_MIN_UNCOVERED", 0.05)),
                 max_variables_left=int(env.get("PANS_MAX_VARS_LEFT", 4)),
                 max_variables_right=int(env.get("PANS_MAX_VARS_RIGHT", 4)),
