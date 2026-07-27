@@ -177,6 +177,14 @@ class MiningParameters:
     other. A column carrying signal between two instruments has no
     non-destructive assignment, and those are the columns findings rest on.
     """
+    explore_rounds: int = 1
+    """Sweeps over the seed pairs, so later growth benefits from earlier bans.
+
+    A single sweep bans as it goes, which means a pair barred partway through
+    only affects the seeds after it; everything already grown was grown without
+    it. Re-seeding under the accumulated bans is what lets the constraint reach
+    the whole space. Sweeping stops early once a round adds no new bans.
+    """
     explore_patience: int = 0
     """Steps a column pair may stay dominant before it is barred, 0 to disable.
 

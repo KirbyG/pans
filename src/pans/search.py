@@ -184,6 +184,7 @@ class GreedyMiner:
             "allow_negation": str(parameters.allow_negation),
             "forbidden_pairs": str(len(parameters.forbidden_pairs)),
             "explore_patience": str(parameters.explore_patience),
+            "explore_rounds": str(parameters.explore_rounds),
             "coarse_cuts": str(COARSE_CUTS),
             "refine_points": str(REFINE_POINTS),
             "refine_shrink": str(REFINE_SHRINK),
@@ -193,8 +194,19 @@ class GreedyMiner:
 
         self._banned = set()
         credit = collections.defaultdict(float)
-        leader, streak = None, 0
+        state = {"leader": None, "streak": 0}
 
+        found = []
+        for _ in range(max(1, parameters.explore_rounds)):
+            before = len(self._banned)
+            found.extend(self._sweep(left, right, parameters, floor, ceiling, credit, state))
+            if len(self._banned) == before:
+                break
+
+        return self._deduplicate(found)
+
+    def _sweep(self, left, right, parameters, floor, ceiling, credit, state):
+        """One pass over every ordered column pair, banning as it goes."""
         found = []
         for left_name in left:
             for right_name in right:
@@ -215,16 +227,16 @@ class GreedyMiner:
                             if one != other:
                                 credit[frozenset((one, other))] += grown.jaccard
                     best = max(credit, key=credit.get)
-                    if best == leader:
-                        streak += 1
-                        if streak >= parameters.explore_patience:
+                    if best == state["leader"]:
+                        state["streak"] += 1
+                        if state["streak"] >= parameters.explore_patience:
                             self._banned.add(best)
                             del credit[best]
-                            leader, streak = None, 0
+                            state["leader"], state["streak"] = None, 0
                     else:
-                        leader, streak = best, 1
+                        state["leader"], state["streak"] = best, 1
 
-        return self._deduplicate(found)
+        return found
 
     def _seed(
         self, left_name: str, right_name: str, floor: int, ceiling: int
