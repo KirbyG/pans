@@ -1665,53 +1665,6 @@ wheels = [
 ]
 
 [[package]]
-name = "pans"
-version = "0.1.0"
-source = { editable = "." }
-dependencies = [
-    { name = "google-cloud-bigquery" },
-    { name = "google-cloud-run" },
-    { name = "google-cloud-storage" },
-    { name = "numpy" },
-    { name = "pyyaml" },
-]
-
-[package.dev-dependencies]
-dev = [
-    { name = "pytest" },
-    { name = "ruff" },
-]
-notebook = [
-    { name = "ipykernel" },
-    { name = "jupyter-collaboration" },
-    { name = "jupyter-mcp-tools" },
-    { name = "jupyterlab" },
-    { name = "pycrdt" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "google-cloud-bigquery", specifier = ">=3.42.2" },
-    { name = "google-cloud-run", specifier = ">=0.16.1" },
-    { name = "google-cloud-storage", specifier = ">=3.13.0" },
-    { name = "numpy", specifier = ">=2.0" },
-    { name = "pyyaml", specifier = ">=6.0.3" },
-]
-
-[package.metadata.requires-dev]
-dev = [
-    { name = "pytest", specifier = ">=8.0" },
-    { name = "ruff", specifier = ">=0.9" },
-]
-notebook = [
-    { name = "ipykernel" },
-    { name = "jupyter-collaboration", specifier = "==4.0.2" },
-    { name = "jupyter-mcp-tools", specifier = ">=0.1.4" },
-    { name = "jupyterlab", specifier = "==4.4.1" },
-    { name = "pycrdt" },
-]
-
-[[package]]
 name = "parso"
 version = "0.8.7"
 source = { registry = "https://pypi.org/simple" }
@@ -2416,6 +2369,53 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/d9/38/e12680bbe6b4f8f3d17adcaf38d26850aa756c85cf4a80e79fc12a018fe8/soupsieve-2.9.1.tar.gz", hash = "sha256:c33e6605bbc71dd628b00c632d58ae607c22bade247e52553928f83bbb75b4ba", size = 122261, upload-time = "2026-07-21T16:57:17.452Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/0f/2c/437fe806897c2d6cfdc3ee43a18da8bf8e568530a4ae9bac781541ca9896/soupsieve-2.9.1-py3-none-any.whl", hash = "sha256:4f4477399246b7a0c720a88ca2454b11cd6bb9ae4c9d170140786e916776c14c", size = 37404, upload-time = "2026-07-21T16:57:16.421Z" },
+]
+
+[[package]]
+name = "spile-pans"
+version = "0.1.0"
+source = { editable = "." }
+dependencies = [
+    { name = "google-cloud-bigquery" },
+    { name = "google-cloud-run" },
+    { name = "google-cloud-storage" },
+    { name = "numpy" },
+    { name = "pyyaml" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "pytest" },
+    { name = "ruff" },
+]
+notebook = [
+    { name = "ipykernel" },
+    { name = "jupyter-collaboration" },
+    { name = "jupyter-mcp-tools" },
+    { name = "jupyterlab" },
+    { name = "pycrdt" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "google-cloud-bigquery", specifier = ">=3.42.2" },
+    { name = "google-cloud-run", specifier = ">=0.16.1" },
+    { name = "google-cloud-storage", specifier = ">=3.13.0" },
+    { name = "numpy", specifier = ">=2.0" },
+    { name = "pyyaml", specifier = ">=6.0.3" },
+]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "pytest", specifier = ">=8.0" },
+    { name = "ruff", specifier = ">=0.9" },
+]
+notebook = [
+    { name = "ipykernel" },
+    { name = "jupyter-collaboration", specifier = "==4.0.2" },
+    { name = "jupyter-mcp-tools", specifier = ">=0.1.4" },
+    { name = "jupyterlab", specifier = "==4.4.1" },
+    { name = "pycrdt" },
 ]
 
 [[package]]

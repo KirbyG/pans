@@ -1,5 +1,9 @@
 [project]
-name = "pans"
+# The distribution is `spile-pans`; the import is `pans`. PyPI's `pans` is a
+# defensive placeholder owned by someone else, so a build resolving against
+# both an internal index and PyPI could take theirs the moment it outranks
+# ours by version. A name that collides with nothing cannot be confused.
+name = "spile-pans"
 version = "0.1.0"
 description = "Redescription mining over SQL: find different WHERE clauses selecting the same rows"
 requires-python = ">=3.12"

@@ -46,6 +46,20 @@ enforced per redescription instead of per view. `read_as` names a service
 account to impersonate, so a table owned by another organisation is a
 permissions question rather than a data-movement one.
 
+## Installing it elsewhere
+
+Other services in the pipeline consume `pans` as a library. It is published to
+a private Artifact Registry repository, not to PyPI:
+
+```bash
+uv pip install --index-url "https://oauth2accesstoken:$(gcloud auth print-access-token)@us-central1-python.pkg.dev/spile-372020/pans-python/simple/" spile-pans
+```
+
+The distribution is `spile-pans` and the import is `pans`. They differ because
+`pans` on PyPI is a defensive placeholder owned by someone else, and a build
+resolving against both an internal index and PyPI would take theirs as soon as
+it outranked ours by version.
+
 ## Prior art, and where we sit
 
 This is **redescription mining**, a real field with two decades of work behind
