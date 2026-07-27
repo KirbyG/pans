@@ -82,11 +82,46 @@ more strongly, using pairwise-complete correlation so that a column with any
 missing value is not discarded. A real method would not use two clusters by
 assumption, and would not pick seeds this way.
 
-That 87% is the strongest evidence that the zero-knowledge path is reachable. It
-is one dataset, with a placeholder algorithm, and it does not yet translate into
-findings: applying the derived split as a filter yields 1 pure opposite-sided
-finding on teeth, 7 on asia, 1 on world bank. Deriving the views is a different
-problem from mining under them.
+87% column accuracy does not survive contact with the search. Mining teeth under
+the derived split rather than the supplied one:
+
+| partition | findings | best Jaccard | semantically pure cross-side |
+|---|---|---|---|
+| supplied | 73 | 0.849 | 73 / 73 |
+| derived, 87% correct | 96 | 0.774 | **4 / 96** |
+
+Two columns of thirty are misplaced — `MEAN_FCT_AL` and `MEAN_FCT_OL`, both
+dental traits landed on the climate side. They account for 61 of the 92 impure
+findings.
+
+## Misclustering is adversarial, not random
+
+Those two columns are misplaced *because* they correlate with climate. They are
+also the dental columns the search uses most: they appear in 36 and 46 of the 73
+findings under the supplied partition, where they are correctly placed.
+
+That is the same fact twice. A column that carries signal across two instruments
+correlates with both, so a correlation clusterer cannot tell which side it
+belongs to — and it is exactly the column a Jaccard-maximising search reaches
+for, because it is where the cross-instrument agreement lives.
+
+So the errors a derived partition makes are not spread evenly over columns that
+matter little. They concentrate precisely on the columns that carry the finding,
+and two of them are enough to take purity from 100% to 4%. Better clustering
+does not obviously help: the ambiguity is a property of the column, not a
+shortcoming of the method measuring it.
+
+## Why dependency filtering is not the lever either
+
+Removing redescriptions explained by a functional dependency addresses a
+different problem. Of 447 unpartitioned findings on teeth, dependencies explain
+**3** — the exact compositional identities. Those take the top of the ranking,
+which matters for presentation, and removing them leaves 444 findings of which
+still none separate cleanly.
+
+The drift is not built out of dependencies. It is built out of ordinary strong
+correlation among columns measuring the same thing, which is not a defect in the
+data and not something to filter away.
 
 ## What this does not settle
 
