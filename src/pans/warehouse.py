@@ -22,6 +22,10 @@ GCS = re.compile(r"^gs://([^/]+)/(.+)$")
 # an engine's positional variable numbering makes.
 NOT_MINEABLE = frozenset({"id", "identifier", "ids", "longitude", "latitude", "long", "lat"})
 
+# The subset of those that name an entity rather than a place. Geography is not
+# mineable and is also not a key, so the two lists are not the same list.
+IDENTIFIER = frozenset({"id", "identifier", "ids"})
+
 # Types whose values an interval predicate can order. Everything else is dropped
 # rather than encoded: turning labels into numbers silently invents an ordering
 # those predicates would then treat as meaningful.
@@ -90,6 +94,20 @@ class TableSchema:
     non_numeric: list[str] = field(default_factory=list)
     mineable: list[str] = field(default_factory=list)
     """The numeric columns a view may claim, identity and geography removed."""
+
+    def key_candidates(self) -> list[str]:
+        """Columns that look like the table's entity key.
+
+        Findings are `SELECT <key> FROM <table> WHERE <predicate>`, so a name
+        guessed wrong makes every statement fail to parse. `NOT_MINEABLE`'s
+        exact names miss the common `<something>_id` form, which is what all
+        four reproduction tables use.
+        """
+        return [
+            name
+            for name in (*self.numeric, *self.non_numeric)
+            if name.lower() in IDENTIFIER or name.lower().endswith("_id")
+        ]
 
     @property
     def dropped(self) -> dict[str, str]:
@@ -179,7 +197,7 @@ def _bigquery_client(read_as: str = ""):
 
 
 def as_records(
-    found: Sequence[Redescription], source: str, resolved: Mapping[str, str]
+    found: Sequence[Redescription], source: str, resolved: Mapping[str, str], key: str = ""
 ) -> list[dict]:
     """Findings as records: SQL, statistics, and what produced them.
 
@@ -205,6 +223,10 @@ def as_records(
                 "right_columns": sorted(red.right.columns()),
                 "attribute_disjoint": red.is_attribute_disjoint(),
                 "source": source,
+                # The run resolved this against the schema; a reader re-deriving
+                # it could disagree, and the disagreement would be SQL that does
+                # not parse.
+                "key": key,
                 "resolved_parameters": dict(resolved),
             }
         )

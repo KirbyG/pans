@@ -21,6 +21,7 @@ def finding(rank=1, jaccard=0.8123, shared=False, **overrides) -> dict:
         "right_columns": ["census_rented"] if shared else ["crime_thefts"],
         "attribute_disjoint": not shared,
         "source": "proj.data.communities",
+        "key": "entity_id",
         "resolved_parameters": dict(RESOLVED),
     }
     return {**record, **overrides}
@@ -39,10 +40,10 @@ def test_the_digest_reports_the_statistics_that_qualify_a_finding():
 def test_both_renderings_produce_sql_against_the_source_table():
     for text in (digest([finding()]), script([finding()])):
         assert (
-            "SELECT id FROM `proj.data.communities`"
+            "SELECT entity_id FROM `proj.data.communities`"
             " WHERE census_income >= 21000.0 AND census_rented <= 0.32;" in text
         )
-        assert "SELECT id FROM `proj.data.communities` WHERE crime_thefts >= 1200.0;" in text
+        assert "SELECT entity_id FROM `proj.data.communities` WHERE crime_thefts >= 1200.0;" in text
 
 
 def test_the_key_column_is_nameable_because_not_every_table_calls_it_id():
@@ -104,12 +105,12 @@ def test_records_round_trip_from_what_a_run_actually_writes(tmp_path):
     written = tmp_path / "findings.jsonl"
     written.write_text(
         "\n".join(
-            json.dumps(record) for record in as_records(found, "proj.data.communities", RESOLVED)
+            json.dumps(r) for r in as_records(found, "proj.data.communities", RESOLVED, "entity_id")
         )
     )
 
     text = digest(read_findings(str(written)))
-    assert "SELECT id FROM `proj.data.communities` WHERE census_income >= 21000.0;" in text
+    assert "SELECT entity_id FROM `proj.data.communities` WHERE census_income >= 21000.0;" in text
     assert "support 1 of 4" in text
 
 
@@ -120,3 +121,14 @@ def test_findings_are_ordered_by_rank_not_by_line_order(tmp_path):
     )
 
     assert [r["rank"] for r in read_findings(str(shuffled))] == [1, 2]
+
+
+def test_the_statement_uses_the_key_the_run_resolved():
+    assert "SELECT entity_id FROM" in digest([finding(key="entity_id")])
+    assert "SELECT entity_id FROM" in script([finding(key="entity_id")])
+
+
+def test_a_run_that_identified_no_key_selects_everything():
+    text = digest([finding(key="")])
+
+    assert "SELECT * FROM `proj.data.communities`" in text, "wider still runs; a guess does not"

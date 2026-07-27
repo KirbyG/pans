@@ -90,6 +90,12 @@ def examine(spec: JobSpec, schema: TableSchema) -> Report:
     lines += _support(spec, schema, problems)
 
     try:
+        key = spec.resolve_key(schema.key_candidates(), [*schema.numeric, *schema.non_numeric])
+        lines.append(f"  key       {key or '* — no single column looks like one'}")
+    except SpecError as error:
+        problems.append(str(error))
+
+    try:
         lines.append(f"  findings  {spec.destination} ({check_destination(spec.destination)})")
     except ValueError as error:
         problems.append(str(error))

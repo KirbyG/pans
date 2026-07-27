@@ -103,9 +103,26 @@ class JobSpec:
     loses its pairings with the other. `left` and `right` are unused in this
     mode. See `docs/unpartitioned.md`.
     """
+    key: str = ""
+    """Column the emitted `SELECT` returns. Resolved from the schema if unset."""
     parameters: MiningParameters = field(default_factory=MiningParameters)
     read_as: str = ""
     """Service account to impersonate, for a table owned by another org."""
+
+    def resolve_key(self, candidates: Sequence[str], columns: Sequence[str]) -> str:
+        """The key column, or `""` meaning select every column.
+
+        A wrong key makes every statement in the output fail to parse, so an
+        explicit name is checked against the schema like the views are, and a
+        guess is only made when exactly one column looks like a key. Selecting
+        every column is worse to read and still runs, which a name that is not
+        there does not.
+        """
+        if self.key:
+            if self.key not in set(columns):
+                raise SpecError(f"key column {self.key!r} is not in the table")
+            return self.key
+        return candidates[0] if len(candidates) == 1 else ""
 
     @classmethod
     def parse(cls, text: str) -> "JobSpec":
@@ -148,6 +165,7 @@ class JobSpec:
             left=left,
             right=right,
             shared=shared,
+            key=str(raw.get("key", "")),
             parameters=MiningParameters(**supplied),
             read_as=str(raw.get("read_as", "")),
         )

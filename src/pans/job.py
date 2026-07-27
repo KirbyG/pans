@@ -41,18 +41,20 @@ def main(argv=None) -> int:
 
     try:
         left, right = spec.resolve(schema.mineable, schema.dropped)
+        key = spec.resolve_key(schema.key_candidates(), [*schema.numeric, *schema.non_numeric])
     except SpecError as error:
         print(f"spec does not fit the table: {error}", file=sys.stderr)
         return 2
 
     print(describe(spec, left, right, schema.mineable), flush=True)
+    print(f"key column: {key or '* (none identified)'}", flush=True)
 
     miner = GreedyMiner.from_arrays(columns)
     found = miner.mine(left, right, spec.parameters)
     elapsed = time.monotonic() - started
 
     resolved = {**miner.resolved_parameters(), "elapsed_seconds": f"{elapsed:.1f}"}
-    written = write_records(spec.destination, as_records(found, spec.source, resolved))
+    written = write_records(spec.destination, as_records(found, spec.source, resolved, key))
 
     print(json.dumps({"source": spec.source, "resolved_parameters": resolved}, sort_keys=True))
     print(f"{len(found)} redescriptions in {elapsed:.0f}s -> {written}")

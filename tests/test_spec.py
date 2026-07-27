@@ -157,3 +157,19 @@ def test_views_all_still_needs_a_mineable_column():
     )
     with pytest.raises(SpecError, match="no mineable columns"):
         spec.resolve([])
+
+
+def test_an_explicit_key_is_checked_against_the_table():
+    spec = JobSpec.parse(MINIMAL + "key: entity_id\n")
+
+    assert spec.resolve_key([], ["entity_id", *MINEABLE]) == "entity_id"
+    with pytest.raises(SpecError, match="key column 'entity_id' is not in the table"):
+        spec.resolve_key([], MINEABLE)
+
+
+def test_a_key_is_guessed_only_when_one_column_looks_like_one():
+    spec = JobSpec.parse(MINIMAL)
+
+    assert spec.resolve_key(["entity_id"], ["entity_id", *MINEABLE]) == "entity_id"
+    assert spec.resolve_key([], MINEABLE) == "", "no candidate means select everything"
+    assert spec.resolve_key(["a_id", "b_id"], MINEABLE) == "", "ambiguous means select everything"

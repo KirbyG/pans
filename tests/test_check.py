@@ -18,7 +18,14 @@ def schema(rows=2575, **overrides) -> TableSchema:
     fields = {
         "source": "proj.data.communities",
         "rows": rows,
-        "numeric": ["id", "census_pop", "census_income", "crime_murders", "crime_theft", "other"],
+        "numeric": [
+            "entity_id",
+            "census_pop",
+            "census_income",
+            "crime_murders",
+            "crime_theft",
+            "other",
+        ],
         "non_numeric": ["state_name"],
         "mineable": ["census_pop", "census_income", "crime_murders", "crime_theft", "other"],
     }
@@ -120,3 +127,14 @@ def test_support_bounds_read_values_at_or_above_one_as_counts():
     parameters = MiningParameters(min_support=200, min_uncovered=100)
 
     assert parameters.support_bounds(1000) == (200, 900)
+
+
+def test_the_resolved_key_is_reported_before_the_run():
+    assert "key       entity_id" in str(examine(JobSpec.parse(MINIMAL), schema()))
+
+
+def test_a_key_naming_a_column_that_is_not_there_is_an_error():
+    report = examine(JobSpec.parse(MINIMAL + "key: sample_id\n"), schema())
+
+    assert not report.ok
+    assert "key column 'sample_id' is not in the table" in str(report)

@@ -23,7 +23,7 @@ from collections.abc import Mapping, Sequence
 WIDTH = 88
 
 
-def digest(records: Sequence[Mapping], key: str = "id") -> str:
+def digest(records: Sequence[Mapping], key: str = "") -> str:
     """Findings as something to read, strongest first."""
     if not records:
         return "no redescriptions"
@@ -37,7 +37,7 @@ def digest(records: Sequence[Mapping], key: str = "id") -> str:
     return "\n".join(lines).rstrip() + "\n"
 
 
-def script(records: Sequence[Mapping], key: str = "id") -> str:
+def script(records: Sequence[Mapping], key: str = "") -> str:
     """Findings as SQL to run, statistics carried in comments.
 
     Every statement is left on one line however long it gets. A wrapped query
@@ -105,9 +105,14 @@ def _entry(record: Mapping, key: str) -> list[str]:
 
 
 def _statement(record: Mapping, predicate: str, key: str) -> str:
+    """One statement, using the key the run resolved unless told otherwise.
+
+    `*` when the run could not identify one: a wider result still runs, and a
+    guessed column name does not.
+    """
     source = record.get("source", "")
     table = f"`{source}`" if source else "<source>"
-    return f"SELECT {key} FROM {table} WHERE {predicate};"
+    return f"SELECT {key or record.get('key') or '*'} FROM {table} WHERE {predicate};"
 
 
 def _parameter_lines(record: Mapping) -> list[str]:
