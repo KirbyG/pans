@@ -273,6 +273,61 @@ def check_destination(destination: str) -> str:
     )
 
 
+def read_membership(
+    source: str,
+    left_sql: str,
+    right_sql: str,
+    x: str,
+    y: str,
+    cap: int = 20_000,
+    client=None,
+    read_as: str = "",
+) -> dict:
+    """Which side of a redescription claims each row, on two plottable columns.
+
+    A finding states that two descriptions select nearly the same rows. The
+    contingency table says how nearly; it does not say *which* rows, and a
+    reader has no way to check the claim against anything. This puts the rows
+    back: for every row that carries both `x` and `y`, whether it is claimed by
+    both descriptions, one, or neither.
+
+    Rows missing either column cannot be placed and are counted rather than
+    silently dropped — on a sparse trait table that is most of the population,
+    and a plot that hides it flatters the finding.
+
+    `cap` bounds what comes back, because this runs inside a job with a
+    timeout; `plottable` is the true count either way, so a truncated plot can
+    say so instead of looking complete.
+    """
+    client = client or _bigquery_client(read_as)
+
+    # The clauses are the miner's own emitted SQL, not anything a customer
+    # supplied, and they already ran against this table to produce the finding.
+    query = f"""
+        WITH scored AS (
+          SELECT `{x}` AS x, `{y}` AS y,
+            CASE WHEN ({left_sql}) AND ({right_sql}) THEN 'b'
+                 WHEN ({left_sql}) THEN 'l'
+                 WHEN ({right_sql}) THEN 'r'
+                 ELSE 'n' END AS state
+          FROM `{source}`
+          WHERE `{x}` IS NOT NULL AND `{y}` IS NOT NULL
+        )
+        SELECT x, y, state, (SELECT COUNT(*) FROM scored) AS plottable
+        FROM scored LIMIT {int(cap)}
+    """  # noqa: S608 - the clauses come from the miner, the names from its schema
+    rows = list(client.query(query).result())
+
+    plottable = int(rows[0]["plottable"]) if rows else 0
+    return {
+        "x": x,
+        "y": y,
+        "plottable": plottable,
+        "truncated": len(rows) < plottable,
+        "points": [[float(r["x"]), float(r["y"]), r["state"]] for r in rows],
+    }
+
+
 def write_records(destination: str, records: Sequence[Mapping], client=None) -> str:
     """Write findings to a bucket object or a BigQuery table."""
     check_destination(destination)
