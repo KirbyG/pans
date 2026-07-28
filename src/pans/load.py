@@ -142,8 +142,20 @@ def plan(rows: Sequence[Sequence[str]], header: Sequence[str]) -> LoadPlan:
     return LoadPlan(columns=columns, rows=len(rows))
 
 
+def looks_like_data(row: Sequence[str]) -> bool:
+    """Whether a row is values rather than column names.
+
+    An instrument export often has no header at all — just numbers. Taking its
+    first line as the header loses a row of data *and* names the columns after
+    the values that happened to be in it, which is the kind of wrong that looks
+    right in a schema listing.
+    """
+    cells = [c for c in row if c.strip()]
+    return bool(cells) and all(_number(c) is not None for c in cells)
+
+
 def read_csv(text: str) -> tuple[list[str], list[list[str]]]:
-    """Header and rows, with the delimiter sniffed rather than assumed."""
+    """Header and rows, with the delimiter sniffed and a missing header noticed."""
     sample = text[:8192]
     try:
         dialect = csv.Sniffer().sniff(sample, delimiters=",\t;|")
@@ -151,13 +163,18 @@ def read_csv(text: str) -> tuple[list[str], list[list[str]]]:
         dialect = csv.excel
     reader = csv.reader(io.StringIO(text), dialect)
     try:
-        header = [cell.strip() for cell in next(reader)]
+        first = [cell.strip() for cell in next(reader)]
     except StopIteration as error:
         raise LoadError("the file is empty") from error
+
     rows = [row for row in reader if any(cell.strip() for cell in row)]
+    if looks_like_data(first):
+        # Every cell is a number, so this is the first observation. Name the
+        # columns positionally and keep the row.
+        return [f"column_{i + 1}" for i in range(len(first))], [first, *rows]
     if not rows:
         raise LoadError("the file has a header and no rows")
-    return header, rows
+    return first, rows
 
 
 def as_json_rows(plan: LoadPlan, rows: Sequence[Sequence[str]]) -> Iterator[dict]:

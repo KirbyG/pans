@@ -117,3 +117,28 @@ def test_a_file_that_cannot_become_a_table_says_why(text, message):
 def test_a_table_name_is_safe_to_interpolate():
     assert table_name("p", "d", "My File (1).csv") == "p.d.My_File_1_csv"
     assert table_name("p", "d", "../../etc") == "p.d.etc"
+
+
+def test_a_headerless_numeric_file_keeps_its_first_row():
+    # An instrument export: tab-separated, CRLF, no header. Taking the first
+    # line as column names loses an observation and names the columns after it.
+    text = "11.365\t-261.697\r\n11.375\t-262.466\r\n11.385\t-263.930\r\n"
+    header, rows = read_csv(text)
+
+    assert header == ["column_1", "column_2"]
+    assert len(rows) == 3, "no row was consumed as a header"
+    assert rows[0] == ["11.365", "-261.697"]
+
+
+def test_a_real_header_is_still_treated_as_one():
+    header, rows = read_csv("depth,temperature\n11.365,-261.697\n")
+
+    assert header == ["depth", "temperature"]
+    assert len(rows) == 1
+
+
+def test_a_header_with_one_numeric_name_is_still_a_header():
+    # Mixed cells mean somebody wrote these names; only an all-numeric row is data.
+    header, _ = read_csv("site,2024\nA,5\nB,6\n")
+
+    assert header == ["site", "2024"]
