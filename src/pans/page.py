@@ -541,7 +541,12 @@ def email_body(presented: Mapping, plots: Sequence[Mapping] = (), source: str = 
             f'<p style="margin:0 0 10px;font-size:12px;color:{EMAIL_DIM}">'
             f"<b>Column groups:</b> {html.escape(str(presented['partition']))}</p>"
         )
-    if plots:
+    # A plot the presenter could not read comes through as an empty mapping, so
+    # `plots` is a list of them rather than empty. Keying the legend on the list
+    # explains four colours that appear nowhere in the message — seen in the
+    # send of 2026-07-28, where every membership query was refused and the
+    # legend arrived alone.
+    if any((p or {}).get("points") for p in plots):
         parts.append(email_legend())
     spent, dropped = 0, 0
     for position, finding in enumerate(findings, 1):

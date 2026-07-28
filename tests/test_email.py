@@ -125,3 +125,21 @@ def test_a_real_presented_document_renders():
     assert "not causal" in html
     assert "bookkeeping against measured" in html
     assert "p.d.t" in html
+
+
+def test_a_legend_appears_only_when_something_it_describes_is_drawn():
+    """Plots the presenter could not read arrive as empty mappings, not as none.
+
+    Keyed on the list rather than its contents, the legend explains four
+    colours that appear nowhere in the message. That is what was sent on
+    2026-07-28, when every membership query was refused for want of a
+    BigQuery permission.
+    """
+    presented = {"headline": "h", "findings": [finding()]}
+
+    unreadable = email_body(presented, [{}])
+    assert "both descriptions" not in unreadable, "nothing was drawn to explain"
+    assert "<table" not in unreadable
+
+    drawn = email_body(presented, [dense()])
+    assert "both descriptions" in drawn
