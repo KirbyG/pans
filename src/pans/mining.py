@@ -38,12 +38,26 @@ class Literal:
         return result & ~np.isnan(values)
 
     def to_sql(self) -> str:
+        """The literal as a WHERE clause, with the column name quoted.
+
+        Bare identifiers are fine until a customer's column is named after a
+        keyword. The periodic table has one called `Group`, and BigQuery reads
+        it as the start of GROUP BY — so the finding was rendered into an email
+        as SQL the reader was told they could run, and could not, and the same
+        clause interpolated into the plot query failed there too.
+
+        Backticks are BigQuery's quoting rather than anyone's, which makes this
+        the wrong place for it: a description is supposed to be engine-agnostic
+        and the dialect belongs in the warehouse adapter. This is the cheap
+        half of that fix. See #18.
+        """
+        name = f"`{self.column}`"
         parts = []
         if self.lower is not None:
-            parts.append(f"{self.column} >= {float(self.lower)!r}")
+            parts.append(f"{name} >= {float(self.lower)!r}")
         if self.upper is not None:
-            parts.append(f"{self.column} <= {float(self.upper)!r}")
-        return " AND ".join(parts) if parts else f"{self.column} IS NOT NULL"
+            parts.append(f"{name} <= {float(self.upper)!r}")
+        return " AND ".join(parts) if parts else f"{name} IS NOT NULL"
 
 
 @dataclass(frozen=True)

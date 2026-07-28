@@ -15,9 +15,19 @@ def test_literal_bounds_are_inclusive_and_exclude_missing():
 
 
 def test_literal_sql_uses_plain_floats():
-    assert Literal("bio1", 2.5, 4.0).to_sql() == "bio1 >= 2.5 AND bio1 <= 4.0"
-    assert Literal("bio1", upper=4.0).to_sql() == "bio1 <= 4.0"
-    assert Literal("bio1").to_sql() == "bio1 IS NOT NULL"
+    assert Literal("bio1", 2.5, 4.0).to_sql() == "`bio1` >= 2.5 AND `bio1` <= 4.0"
+    assert Literal("bio1", upper=4.0).to_sql() == "`bio1` <= 4.0"
+    assert Literal("bio1").to_sql() == "`bio1` IS NOT NULL"
+
+
+def test_a_column_named_after_a_keyword_still_renders_runnable_sql():
+    """`Group` is a real column in the periodic table, and GROUP starts GROUP BY.
+
+    Unquoted, this rendered into a customer's email as SQL they were told they
+    could run, and BigQuery answered "Unexpected keyword GROUP".
+    """
+    assert Literal("Group", lower=4.0).to_sql() == "`Group` >= 4.0"
+    assert Literal("Order", upper=2.0).to_sql() == "`Order` <= 2.0"
 
 
 def test_junction_requires_a_real_operator_and_two_parts():
@@ -30,7 +40,7 @@ def test_junction_requires_a_real_operator_and_two_parts():
 def test_junction_parenthesizes_nested_junctions_only():
     inner = Junction("OR", (Literal("b", upper=1.0), Literal("c", lower=2.0)))
     outer = Junction("AND", (Literal("a", lower=0.0), inner))
-    assert outer.to_sql() == "a >= 0.0 AND (b <= 1.0 OR c >= 2.0)"
+    assert outer.to_sql() == "`a` >= 0.0 AND (`b` <= 1.0 OR `c` >= 2.0)"
 
 
 def test_columns_gathers_across_the_tree():

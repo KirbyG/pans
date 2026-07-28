@@ -110,7 +110,7 @@ def test_records_round_trip_from_what_a_run_actually_writes(tmp_path):
     )
 
     text = digest(read_findings(str(written)))
-    assert "SELECT entity_id FROM `proj.data.communities` WHERE census_income >= 21000.0;" in text
+    assert "SELECT entity_id FROM `proj.data.communities` WHERE `census_income` >= 21000.0;" in text
     assert "support 1 of 4" in text
 
 

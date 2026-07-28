@@ -168,3 +168,31 @@ def test_sql_stays_in_the_safe_names_the_warehouse_accepts():
 )
 def test_the_title_says_which_outcome_this_is(kind, expected):
     assert expected in page({**PRESENTED, "kind": kind})
+
+
+def test_axes_are_found_whether_or_not_the_sql_quotes_its_columns():
+    """Quoting went in after findings had already been written.
+
+    A stored result is not re-rendered, so the page has to read both forms.
+    Reading only the new one would lose every figure on every finding mined
+    before the change, silently — the page would simply have no charts.
+    """
+    from pans.page import axes, cuts
+
+    quoted = {
+        "left_sql": "`Group` >= 4.0 AND `NumberofProtons` <= 86.0",
+        "left_columns": ["Group", "NumberofProtons"],
+        "right_sql": "`AtomicRadius` <= 2.2",
+        "right_columns": ["AtomicRadius"],
+    }
+    legacy = {
+        "left_sql": "Group >= 4.0 AND NumberofProtons <= 86.0",
+        "left_columns": ["Group", "NumberofProtons"],
+        "right_sql": "AtomicRadius <= 2.2",
+        "right_columns": ["AtomicRadius"],
+    }
+
+    for finding in (quoted, legacy):
+        x, y = axes(finding)
+        assert (x, y) == ("Group", "AtomicRadius")
+        assert cuts(finding, x, y) == {"x": [[">=", 4.0]], "y": [["<=", 2.2]]}

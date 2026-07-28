@@ -24,8 +24,11 @@ from collections.abc import Mapping, Sequence
 
 # A threshold on a plotted column becomes a rule on the chart. Anything more
 # elaborate than a bound is left to the SQL, which is printed in full.
-BOUND = re.compile(r"([A-Za-z_][A-Za-z0-9_]*)\s*(<=|>=)\s*(-?[0-9.eE+-]+)")
-COLUMN = re.compile(r"([A-Za-z_][A-Za-z0-9_]*)\s*(?:<=|>=|=|IS\s+NOT\s+NULL)")
+# Backticks are optional so these still read findings written before the
+# quoting went in — a stored result is not re-rendered, and a page that could
+# not find its axes would silently lose every figure.
+BOUND = re.compile(r"`?([A-Za-z_][A-Za-z0-9_]*)`?\s*(<=|>=)\s*(-?[0-9.eE+-]+)")
+COLUMN = re.compile(r"`?([A-Za-z_][A-Za-z0-9_]*)`?\s*(?:<=|>=|=|IS\s+NOT\s+NULL)")
 
 STATES = (("b", "both descriptions"), ("l", "left only"), ("r", "right only"), ("n", "neither"))
 
