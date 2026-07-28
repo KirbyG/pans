@@ -385,3 +385,192 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener('change',draw);
 new MutationObserver(draw).observe(document.documentElement,
 {attributes:true,attributeFilter:['data-theme']});
 """
+
+
+# Colours as literals rather than custom properties: mail clients do not
+# implement var(), and a report that arrives grey is worse than one that
+# arrives plain. These are the page's own swatches, resolved.
+EMAIL_INK = {"b": "#2f8d5c", "l": "#b57d12", "r": "#bd3c4e", "n": "#c9d0c8"}
+EMAIL_EMPTY = "#eef1ed"
+EMAIL_RULE = "#c3cac2"
+EMAIL_DIM = "#5c6a70"
+EMAIL_COLUMNS = 24
+EMAIL_ROWS = 12
+
+# Gmail stops rendering at about 102 KB and shows "message clipped", which
+# hides whatever is furthest down — the later findings and the caveat. Figures
+# are what cost bytes, so they are spent from a budget: the strongest findings
+# get one, and once the budget is gone the rest keep their claim, counts and
+# SQL and lose only the picture. Clipping is not a graceful degradation; this
+# is.
+EMAIL_FIGURE_BUDGET = 70_000
+
+
+def email_grid(plot: Mapping, columns: int = EMAIL_COLUMNS, rows: int = EMAIL_ROWS) -> str:
+    """The scatter as a table of coloured cells.
+
+    The page draws its evidence on a `<canvas>`, which every mail client strips
+    along with the script that fills it; SVG and `data:` images fare no better,
+    and a remote image means hosting the customer's rows behind a URL. What
+    survives everywhere is a table with a background colour per cell. So the
+    points are binned onto a coarse grid, and each cell takes the colour of
+    whichever state holds most of the rows that landed in it.
+
+    Coarse on purpose. This is not the plot — the attachment is the plot. It is
+    enough to see two boxes overlapping, or failing to, without leaving the
+    inbox.
+    """
+    points = plot.get("points") or []
+    if not points:
+        return ""
+
+    xs = [p[0] for p in points]
+    ys = [p[1] for p in points]
+    x_lo, x_hi = min(xs), max(xs)
+    y_lo, y_hi = min(ys), max(ys)
+    x_span = (x_hi - x_lo) or 1.0
+    y_span = (y_hi - y_lo) or 1.0
+
+    tally: dict[tuple[int, int], dict[str, int]] = {}
+    for x, y, state in points:
+        column = min(columns - 1, int((x - x_lo) / x_span * columns))
+        # Row 0 is the top of the table, so the axis is flipped here rather
+        # than by reversing the rows on the way out.
+        row = min(rows - 1, int((y_hi - y) / y_span * rows))
+        cell = tally.setdefault((row, column), {})
+        cell[state] = cell.get(state, 0) + 1
+
+    lines = []
+    for row in range(rows):
+        # Adjacent cells of one colour become a single cell spanning them.
+        # Without this a grid is one element per bin, and seven figures of
+        # those is around 460 KB — Gmail stops drawing at about 102 KB and
+        # says "message clipped", which loses the findings underneath.
+        runs: list[list] = []
+        for column in range(columns):
+            counts = tally.get((row, column))
+            colour = EMAIL_INK[max(counts, key=counts.get)] if counts else EMAIL_EMPTY
+            if runs and runs[-1][0] == colour:
+                runs[-1][1] += 1
+            else:
+                runs.append([colour, 1])
+        cells = "".join(
+            f'<td{f" colspan={width}" if width > 1 else ""} bgcolor="{colour}"'
+            f' style="height:9px;font-size:0;line-height:0">&nbsp;</td>'
+            for colour, width in runs
+        )
+        lines.append(f'<tr style="height:9px">{cells}</tr>')
+
+    return (
+        '<table cellpadding="0" cellspacing="0" border="0" role="presentation" '
+        f'style="border-collapse:collapse;border:1px solid {EMAIL_RULE};margin:10px 0">'
+        + "".join(lines)
+        + "</table>"
+    )
+
+
+def email_legend() -> str:
+    swatches = "".join(
+        f'<span style="display:inline-block;margin-right:14px;white-space:nowrap">'
+        f'<span style="display:inline-block;width:9px;height:9px;'
+        f'background-color:{EMAIL_INK[code]}">'
+        f"</span> {label}</span>"
+        for code, label in STATES
+    )
+    return f'<p style="color:{EMAIL_DIM};font-size:12px;margin:6px 0 0">{swatches}</p>'
+
+
+def _email_finding(finding: Mapping, position: int, plot: Mapping | None) -> str:
+    counts = [
+        ("both", finding.get("both", 0), EMAIL_INK["b"]),
+        ("left only", finding.get("left_only", 0), EMAIL_INK["l"]),
+        ("right only", finding.get("right_only", 0), EMAIL_INK["r"]),
+        ("neither", finding.get("neither", 0), EMAIL_INK["n"]),
+    ]
+    tally = " &middot; ".join(
+        f'<span style="color:{ink}"><b>{value:,}</b></span> {label}' for label, value, ink in counts
+    )
+    mono = (
+        "font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;"
+        f"background-color:#f2f4f1;border-left:2px solid {EMAIL_RULE};padding:7px 9px;"
+        "margin:5px 0;white-space:pre-wrap;word-break:break-word"
+    )
+    key = finding.get("key") or "*"
+    source = finding.get("source", "")
+    left = f"SELECT {key} FROM `{source}` WHERE {finding.get('left_sql')};"
+    right = f"SELECT {key} FROM `{source}` WHERE {finding.get('right_sql')};"
+    return (
+        f'<div style="padding:18px 0;border-top:1px solid {EMAIL_RULE}">'
+        f'<p style="margin:0 0 4px;font-size:12px;color:{EMAIL_DIM};'
+        'font-family:ui-monospace,Menlo,monospace">'
+        f'{position:02d} &middot; Jaccard <b style="color:{EMAIL_INK["b"]};font-size:15px">'
+        f"{finding.get('jaccard', 0):.3f}</b></p>"
+        f'<p style="margin:0 0 8px;font-size:15px;line-height:1.5">'
+        f"{html.escape(str(finding.get('claim', '')))}</p>" + (email_grid(plot) if plot else "")
+        # Parenthesised: `a + b if plot else ""` binds as `(a + b) if plot`,
+        # which drops the claim itself whenever a finding has no figure.
+    ) + (
+        f'<p style="margin:4px 0 0;font-size:12px;color:{EMAIL_DIM}">{tally}</p>'
+        f'<div style="{mono}">{html.escape(left)}</div>'
+        f'<div style="{mono}">{html.escape(right)}</div>'
+        "</div>"
+    )
+
+
+def email_body(presented: Mapping, plots: Sequence[Mapping] = (), source: str = "") -> str:
+    """The report as HTML a mail client will actually draw.
+
+    `page` is the artefact: one self-contained file, canvas plots, a stylesheet.
+    This is the same result rendered for somewhere with no script, no
+    stylesheet worth relying on, and no custom properties — every rule inline,
+    every colour a literal, every figure a table.
+
+    It does not replace the attachment. It is what a reader sees before
+    deciding whether to open one.
+    """
+    findings = presented.get("findings") or []
+    parts = [
+        '<p style="margin:0 0 6px;font-family:ui-monospace,Menlo,monospace;font-size:11px;'
+        'letter-spacing:0.18em;text-transform:uppercase;color:#6f5ea3">'
+        "Spile &middot; redescription mining</p>",
+        f'<p style="margin:0 0 14px;font-size:15px;line-height:1.55">'
+        f"{html.escape(str(presented.get('headline', '')))}</p>",
+    ]
+    if presented.get("partition"):
+        parts.append(
+            f'<p style="margin:0 0 10px;font-size:12px;color:{EMAIL_DIM}">'
+            f"<b>Column groups:</b> {html.escape(str(presented['partition']))}</p>"
+        )
+    if plots:
+        parts.append(email_legend())
+    spent, dropped = 0, 0
+    for position, finding in enumerate(findings, 1):
+        plot = plots[position - 1] if position <= len(plots) else None
+        if plot and spent >= EMAIL_FIGURE_BUDGET:
+            plot, dropped = None, dropped + 1
+        rendered = _email_finding(finding, position, plot)
+        if plot:
+            spent += len(rendered)
+        parts.append(rendered)
+    if dropped:
+        parts.append(
+            f'<p style="margin:12px 0 0;font-size:12px;color:{EMAIL_DIM}">'
+            f"The last {dropped} finding" + ("s are" if dropped > 1 else " is") + " shown without "
+            "a chart, to keep this message under the size at which mail clients truncate it. "
+            "The attached report draws all of them.</p>"
+        )
+    if presented.get("caveat"):
+        parts.append(
+            f'<p style="margin:16px 0 0;padding-left:11px;border-left:2px solid #6f5ea3;'
+            f'color:{EMAIL_DIM};font-size:13px">{html.escape(str(presented["caveat"]))}</p>'
+        )
+    if source:
+        parts.append(
+            f'<p style="margin:10px 0 0;font-size:11px;color:{EMAIL_DIM};'
+            f'font-family:ui-monospace,Menlo,monospace">{html.escape(source)}</p>'
+        )
+    return (
+        "<div style=\"font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,"
+        "Helvetica,Arial,sans-serif;max-width:680px;margin:0 auto;padding:22px;"
+        'color:#1b2429;background-color:#ffffff">' + "".join(parts) + "</div>"
+    )
