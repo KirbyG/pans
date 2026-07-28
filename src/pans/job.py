@@ -7,6 +7,8 @@ spec, mines, writes findings to the destination the spec names, and exits.
     PANS_NEXT_JOB   Cloud Run Job to start on the way out, success or failure
     PANS_PROJECT    project for a bare PANS_NEXT_JOB name
     PANS_REGION     region for a bare PANS_NEXT_JOB name
+    PANS_UPSTREAM_OUTCOME  how the stage before this one went, when there was one
+    PANS_STATUS     that stage's terminal record, passed on when this job declines
 
 The spec carries everything else. See `pans.spec` for its shape, and
 `docs/architecture.md` for why the surface is job-shaped. `pans.check` resolves
@@ -16,6 +18,12 @@ Every outcome writes a terminal record and, if a next job is named, starts it.
 A run that fails writes no findings, and a chain with nothing between its links
 has nothing to notice that — so the record and the hand-off both happen in a
 `finally` rather than on the success path.
+
+The same is true in reverse: this job is started whether or not the stage
+before it succeeded, so before mining anything it asks whether it was given
+work or handed a failure to carry. `PANS_SPEC` cannot answer that — it holds
+the job's own definition when no override arrived — so the outcome is asked
+instead, and a mine is declined rather than run against the wrong table.
 """
 
 import json
@@ -28,9 +36,19 @@ import traceback
 def main(argv=None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     location = argv[0] if argv else os.environ.get("PANS_SPEC", "")
+
+    from pans.chain import upstream_failed, upstream_outcome
+
+    if not argv and upstream_failed():
+        # Whatever is in PANS_SPEC did not come from the stage that just failed,
+        # so it describes some other table — and findings against the wrong
+        # table are indistinguishable from real ones once they are downstream.
+        # A spec named on the command line is a person asking, not a hand-off.
+        return _decline(f"the stage before this one {upstream_outcome()}")
+
     if not location:
         print("usage: pans.job <spec.yaml>, or set PANS_SPEC", file=sys.stderr)
-        return 2
+        return _decline("no spec was passed and none is configured")
 
     from pans.spec import JobSpec, SpecError
     from pans.warehouse import check_destination, read_spec
@@ -41,9 +59,10 @@ def main(argv=None) -> int:
         spec = JobSpec.parse(read_spec(location))
         check_destination(spec.destination)
     except (SpecError, ValueError, OSError) as error:
-        # No spec means no status location and no idea what to hand off to.
+        # No spec means no status location of this job's own to write to, so
+        # the refusal itself is what gets handed on.
         print(f"spec error: {error}", file=sys.stderr)
-        return 2
+        return _decline(f"the spec at {location} could not be read")
 
     record = {
         "spec": location,
@@ -111,6 +130,33 @@ def _run(spec, record: dict) -> int:
     return 0
 
 
+def _decline(reason: str) -> int:
+    """Mine nothing, and say so to the next job rather than stopping the chain.
+
+    Declining is only half the job: a chain with nothing between its links
+    produces silence when a link stops, and silence reaches the customer as a
+    run that never ended. So the next stage is started anyway, told the
+    upstream failed, and given the record of *that* failure if one travelled
+    this far — it says what actually went wrong, which is worth more downstream
+    than this job restating that it had nothing to do.
+    """
+    print(f"not mining: {reason}", file=sys.stderr)
+
+    following = os.environ.get("PANS_NEXT_JOB", "")
+    if not following:
+        return 2
+
+    from pans.chain import carried_environment, start
+
+    status = os.environ.get("PANS_STATUS", "")
+    try:
+        carried = carried_environment({"PANS_STATUS": status} if status else {}, outcome="failed")
+        print(f"started {following} ({start(following, carried)})")
+    except Exception as error:  # noqa: BLE001 - the exit code already says this failed
+        print(f"could not start {following}: {error}", file=sys.stderr)
+    return 2
+
+
 def _finish(spec, record: dict) -> None:
     """Write the record and start the next job. Neither may abort the other.
 
@@ -134,7 +180,12 @@ def _finish(spec, record: dict) -> None:
     from pans.chain import carried_environment, start
 
     try:
-        operation = start(following, carried_environment({"PANS_STATUS": where}))
+        # An empty override is not the same as no override: a destination with
+        # no status sibling has nothing to point the next stage at.
+        carried = carried_environment(
+            {"PANS_STATUS": where} if where else {}, outcome=record["outcome"]
+        )
+        operation = start(following, carried)
         print(f"started {following} ({operation})")
     except Exception as error:  # noqa: BLE001
         print(f"could not start {following}: {error}", file=sys.stderr)

@@ -4,7 +4,7 @@ from unittest import mock
 
 import pytest
 
-from pans.chain import CARRIED, carried_environment, start
+from pans.chain import CARRIED, OUTCOME, carried_environment, start, upstream_failed
 from pans.spec import JobSpec
 from pans.warehouse import write_status
 
@@ -51,20 +51,57 @@ def test_a_record_holding_unserialisable_values_still_writes(tmp_path):
 
 def test_the_submission_travels_down_the_chain():
     with mock.patch.dict(os.environ, {"SUBMISSION_ID": "abc-123"}, clear=False):
-        assert carried_environment()["SUBMISSION_ID"] == "abc-123"
+        assert carried_environment(outcome="succeeded")["SUBMISSION_ID"] == "abc-123"
 
 
 def test_carried_variables_that_are_unset_are_not_passed_as_empty():
     with mock.patch.dict(os.environ, {name: "" for name in CARRIED}, clear=False):
-        assert carried_environment() == {}, "an empty override is not the same as no override"
+        carried = carried_environment(outcome="succeeded")
+
+    assert carried == {OUTCOME: "succeeded"}, "an empty override is not the same as no override"
 
 
 def test_the_caller_can_add_to_what_is_carried():
     with mock.patch.dict(os.environ, {"SUBMISSION_ID": "abc"}, clear=False):
-        assert carried_environment({"PANS_STATUS": "gs://b/o.json"}) == {
+        assert carried_environment({"PANS_STATUS": "gs://b/o.json"}, outcome="succeeded") == {
             "SUBMISSION_ID": "abc",
             "PANS_STATUS": "gs://b/o.json",
+            OUTCOME: "succeeded",
         }
+
+
+def test_every_hand_off_says_how_the_stage_before_it_went():
+    with mock.patch.dict(os.environ, {name: "" for name in CARRIED}, clear=False):
+        assert carried_environment(outcome="failed")[OUTCOME] == "failed"
+
+
+def test_the_outcome_is_not_something_the_caller_can_talk_over():
+    with mock.patch.dict(os.environ, {name: "" for name in CARRIED}, clear=False):
+        carried = carried_environment({OUTCOME: "succeeded"}, outcome="failed")
+
+    assert carried[OUTCOME] == "failed", "the stage reporting is the stage that knows"
+
+
+def test_the_outcome_of_the_stage_before_does_not_travel_two_links():
+    """Inherited from the environment, it would outlive the stage that set it."""
+    with mock.patch.dict(os.environ, {OUTCOME: "failed"}, clear=False):
+        assert carried_environment(outcome="succeeded")[OUTCOME] == "succeeded"
+
+
+def test_a_job_nobody_handed_off_to_has_no_failure_to_report():
+    with mock.patch.dict(os.environ, {OUTCOME: ""}, clear=False):
+        assert upstream_failed() is False, "run by hand is not run after a failure"
+
+
+def test_a_succeeded_upstream_is_not_a_failure():
+    with mock.patch.dict(os.environ, {OUTCOME: "succeeded"}, clear=False):
+        assert upstream_failed() is False
+
+
+def test_any_outcome_that_is_not_success_is_a_failure():
+    for outcome in ("failed", "declined", "cancelled"):
+        with mock.patch.dict(os.environ, {OUTCOME: outcome}, clear=False):
+            assert upstream_failed() is True, outcome
 
 
 def test_a_bare_job_name_is_qualified_from_the_environment():

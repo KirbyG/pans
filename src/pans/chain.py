@@ -21,11 +21,40 @@ import os
 # the stage before it wrote.
 CARRIED = ("SUBMISSION_ID", "PANS_TRACE_ID")
 
+# What the stage before said about itself. Set on every hand-off, because the
+# payload alone cannot tell "I have nothing for you" from "there was nothing to
+# hand over": a stage that finds no override in its environment falls back to
+# whatever it was defined with, and does work against the wrong thing that
+# looks perfectly valid to everything downstream.
+OUTCOME = "PANS_UPSTREAM_OUTCOME"
+SUCCEEDED = "succeeded"
 
-def carried_environment(extra: dict[str, str] | None = None) -> dict[str, str]:
-    """The variables that travel down the chain, plus whatever the caller adds."""
+
+def carried_environment(extra: dict[str, str] | None = None, *, outcome: str) -> dict[str, str]:
+    """The variables that travel down the chain, plus whatever the caller adds.
+
+    `outcome` is what the calling stage is reporting about itself — the same
+    word its own terminal record carries. It has no default and cannot be
+    overridden by `extra`, because a hand-off that forgets to say how it went
+    is the one that costs a wrong answer rather than a missing one.
+    """
     inherited = {name: os.environ[name] for name in CARRIED if os.environ.get(name)}
-    return {**inherited, **(extra or {})}
+    return {**inherited, **(extra or {}), OUTCOME: outcome}
+
+
+def upstream_outcome() -> str:
+    """What the stage before this one reported, or `""` if nothing did."""
+    return os.environ.get(OUTCOME, "")
+
+
+def upstream_failed() -> bool:
+    """Whether this job is here to report someone else's failure.
+
+    Unset means no stage handed off — a job run by hand has no upstream, and
+    treating that as a failure would refuse to do the work it was asked for.
+    """
+    outcome = upstream_outcome()
+    return bool(outcome) and outcome != SUCCEEDED
 
 
 def start(job: str, environment: dict[str, str] | None = None, client=None) -> str:
