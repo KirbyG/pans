@@ -10,8 +10,8 @@ CSV = """id,census_income,census_rented,state_name
 
 
 def planned(text):
-    header, rows = read_csv(text)
-    return plan(rows, header)
+    header, rows, synthesised = read_csv(text)
+    return plan(rows, header, synthesised)
 
 
 def test_a_plain_csv_types_its_columns_by_inspecting_values():
@@ -74,7 +74,7 @@ def test_two_originals_sanitizing_to_one_name_are_kept_apart():
 
 
 def test_a_tab_separated_file_is_read_without_being_told():
-    header, rows = read_csv("a\tb\n1\t2\n3\t4\n")
+    header, rows, _ = read_csv("a\tb\n1\t2\n3\t4\n")
 
     assert header == ["a", "b"]
     assert rows == [["1", "2"], ["3", "4"]]
@@ -110,7 +110,7 @@ def test_a_missing_trailing_cell_becomes_null_rather_than_shifting():
 )
 def test_a_file_that_cannot_become_a_table_says_why(text, message):
     with pytest.raises(LoadError, match=message):
-        header, rows = read_csv(text)
+        header, rows, _ = read_csv(text)
         plan(rows, header)
 
 
@@ -123,7 +123,7 @@ def test_a_headerless_numeric_file_keeps_its_first_row():
     # An instrument export: tab-separated, CRLF, no header. Taking the first
     # line as column names loses an observation and names the columns after it.
     text = "11.365\t-261.697\r\n11.375\t-262.466\r\n11.385\t-263.930\r\n"
-    header, rows = read_csv(text)
+    header, rows, _ = read_csv(text)
 
     assert header == ["column_1", "column_2"]
     assert len(rows) == 3, "no row was consumed as a header"
@@ -131,7 +131,7 @@ def test_a_headerless_numeric_file_keeps_its_first_row():
 
 
 def test_a_real_header_is_still_treated_as_one():
-    header, rows = read_csv("depth,temperature\n11.365,-261.697\n")
+    header, rows, _ = read_csv("depth,temperature\n11.365,-261.697\n")
 
     assert header == ["depth", "temperature"]
     assert len(rows) == 1
@@ -139,6 +139,47 @@ def test_a_real_header_is_still_treated_as_one():
 
 def test_a_header_with_one_numeric_name_is_still_a_header():
     # Mixed cells mean somebody wrote these names; only an all-numeric row is data.
-    header, _ = read_csv("site,2024\nA,5\nB,6\n")
+    header, _, synthesised = read_csv("site,2024\nA,5\nB,6\n")
 
     assert header == ["site", "2024"]
+    assert synthesised is False, "these names were written, not invented"
+
+
+def test_a_headerless_file_says_its_names_were_invented():
+    """`column_2` reaches the customer inside runnable SQL.
+
+    The statement is correct — the table really does have that column — and it
+    still means nothing to the person who sent the file unless something says
+    it is the second column, left to right. Recognising that from the shape of
+    the name would also fire on a customer whose own header says `column_1`.
+    """
+    header, rows, synthesised = read_csv("11.365\t-261.697\n11.375\t-262.466\n")
+
+    told = plan(rows, header, synthesised)
+    assert told.names == ["column_1", "column_2"]
+    assert told.synthesised is True
+    assert told.renamed == {}, "nothing was renamed: there was no name to rename"
+
+    not_told = plan(rows, header)
+    assert not_told.synthesised is False, "a plan nobody told must not claim to know"
+
+
+def test_a_file_with_a_header_did_not_have_its_names_invented():
+    header, rows, synthesised = read_csv("depth,temperature\n11.365,-261.697\n")
+    planned = plan(rows, header, synthesised)
+
+    assert planned.synthesised is False
+    assert planned.names == ["depth", "temperature"]
+
+
+def test_a_rewritten_name_is_not_an_invented_one():
+    """#6 and #17 are different states and must not be conflated.
+
+    `MEAN_HYP:1` becoming `MEAN_HYP_1` is a name the customer wrote, rewritten.
+    `column_2` is a name nobody wrote at all.
+    """
+    header, rows, synthesised = read_csv("MEAN_HYP:1,b\n1,2\n3,4\n")
+    planned = plan(rows, header, synthesised)
+
+    assert planned.synthesised is False
+    assert planned.renamed == {"MEAN_HYP_1": "MEAN_HYP:1"}

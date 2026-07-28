@@ -61,6 +61,17 @@ class LoadPlan:
 
     columns: list[ColumnPlan] = field(default_factory=list)
     rows: int = 0
+    synthesised: bool = False
+    """The file had no header row, so every name in `names` was invented.
+
+    Said here rather than left to be recognised from the `column_N` shape of
+    the names themselves. A reader that has to infer it from a pattern will
+    also infer it about a customer whose own header happens to say `column_1`,
+    and will stop inferring it the day the pattern changes. It matters because
+    these names reach the customer inside SQL they are told they can run: the
+    statement is correct, and `column_2` still means nothing to them unless
+    someone says it is the second column of the file they sent.
+    """
 
     @property
     def names(self) -> list[str]:
@@ -68,7 +79,12 @@ class LoadPlan:
 
     @property
     def renamed(self) -> dict[str, str]:
-        """Safe name back to what the customer wrote, where they differ."""
+        """Safe name back to what the customer wrote, where they differ.
+
+        Empty for a headerless file: nothing was renamed, because there was no
+        name to rename. `synthesised` is what distinguishes that from a file
+        whose header needed no rewriting at all.
+        """
         return {c.name: c.original for c in self.columns if c.name != c.original}
 
     def schema(self) -> list[dict[str, str]]:
@@ -103,8 +119,14 @@ def _number(value: str) -> float | None:
     return -number if negative else number
 
 
-def plan(rows: Sequence[Sequence[str]], header: Sequence[str]) -> LoadPlan:
-    """Decide each column's type from the values, before writing anything."""
+def plan(
+    rows: Sequence[Sequence[str]], header: Sequence[str], synthesised: bool = False
+) -> LoadPlan:
+    """Decide each column's type from the values, before writing anything.
+
+    `synthesised` comes from `read_csv`, which is the only caller that knows
+    whether the names in `header` were read or invented.
+    """
     if not header:
         raise LoadError("the file has no header row")
 
@@ -139,7 +161,7 @@ def plan(rows: Sequence[Sequence[str]], header: Sequence[str]) -> LoadPlan:
 
     if not any(c.kind == "FLOAT64" for c in columns):
         raise LoadError("no column parses as numeric, so there is nothing to mine")
-    return LoadPlan(columns=columns, rows=len(rows))
+    return LoadPlan(columns=columns, rows=len(rows), synthesised=synthesised)
 
 
 def looks_like_data(row: Sequence[str]) -> bool:
@@ -154,8 +176,12 @@ def looks_like_data(row: Sequence[str]) -> bool:
     return bool(cells) and all(_number(c) is not None for c in cells)
 
 
-def read_csv(text: str) -> tuple[list[str], list[list[str]]]:
-    """Header and rows, with the delimiter sniffed and a missing header noticed."""
+def read_csv(text: str) -> tuple[list[str], list[list[str]], bool]:
+    """Header, rows, and whether the header had to be invented.
+
+    The third value is returned rather than left to be recovered from the
+    names, because this is the only point that actually knows.
+    """
     sample = text[:8192]
     try:
         dialect = csv.Sniffer().sniff(sample, delimiters=",\t;|")
@@ -171,10 +197,10 @@ def read_csv(text: str) -> tuple[list[str], list[list[str]]]:
     if looks_like_data(first):
         # Every cell is a number, so this is the first observation. Name the
         # columns positionally and keep the row.
-        return [f"column_{i + 1}" for i in range(len(first))], [first, *rows]
+        return [f"column_{i + 1}" for i in range(len(first))], [first, *rows], True
     if not rows:
         raise LoadError("the file has a header and no rows")
-    return first, rows
+    return first, rows, False
 
 
 def as_json_rows(plan: LoadPlan, rows: Sequence[Sequence[str]]) -> Iterator[dict]:
@@ -204,8 +230,8 @@ def load_csv(text: str, destination: str, client=None) -> LoadPlan:
     """Write the CSV to `destination` as a typed table. Returns the plan used."""
     from google.cloud import bigquery
 
-    header, rows = read_csv(text)
-    decided = plan(rows, header)
+    header, rows, synthesised = read_csv(text)
+    decided = plan(rows, header, synthesised)
 
     client = client or bigquery.Client()
     job = client.load_table_from_json(
