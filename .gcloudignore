@@ -1,0 +1,13 @@
+# `gcloud builds submit` uploads this directory, and .gitignore does not reach
+# it — without this file the 318 MB .venv goes up on every build of pans:spec.
+#
+# The image is unaffected either way: the Dockerfile copies pyproject.toml,
+# uv.lock and src/ and nothing else. This is about what crosses the wire.
+.venv/
+dist/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+notebooks/
+.git/
