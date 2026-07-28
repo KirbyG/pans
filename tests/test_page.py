@@ -128,6 +128,36 @@ def test_a_finding_with_no_plot_keeps_its_claim_and_its_sql():
     assert "<canvas" not in rendered, "an undrawn finding must not leave an empty frame"
 
 
+def test_renamed_columns_are_listed_as_written_then_as_sql_names():
+    rendered = page(
+        PRESENTED | {"renamed": {"adt_CD11b_1": "adt_CD11b.1", "adt_CD14_1": "adt_CD14.1"}},
+        [],
+    )
+
+    assert "Column names changed for SQL" in rendered
+    assert "adt_CD11b.1" in rendered
+    assert "adt_CD11b_1" in rendered
+    assert "warehouse table holds" in rendered
+
+
+def test_a_page_with_no_renamed_columns_has_no_rename_section():
+    rendered = page(PRESENTED, [])
+
+    assert "Column names changed for SQL" not in rendered
+
+
+def test_sql_stays_in_the_safe_names_the_warehouse_accepts():
+    finding = FINDING | {
+        "left_sql": "adt_CD11b_1 >= 3.0",
+        "left_columns": ["adt_CD11b_1"],
+    }
+
+    rendered = page(PRESENTED | {"findings": [finding], "renamed": {"adt_CD11b_1": "adt_CD11b.1"}})
+
+    assert "adt_CD11b_1 &gt;= 3.0" in rendered
+    assert "adt_CD11b.1 &gt;= 3.0" not in rendered
+
+
 @pytest.mark.parametrize(
     "kind,expected",
     [

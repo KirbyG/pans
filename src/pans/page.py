@@ -63,6 +63,8 @@ def page(presented: Mapping, plots: Sequence[Mapping] = (), source: str = "") ->
     kind = presented.get("kind", "findings")
     findings = presented.get("findings") or []
     body = [_masthead(presented, findings), _partition(presented)]
+    if presented.get("renamed"):
+        body.append(_renamed(presented))
 
     if kind in ("failed", "empty") or not findings:
         body.append(_thin(presented))
@@ -139,6 +141,29 @@ def _partition(presented: Mapping) -> str:
     return (
         "<section><h2>What the run assumed</h2>"
         f'<p class="prose">{html.escape(str(assumption))}</p></section>'
+    )
+
+
+def _renamed(presented: Mapping) -> str:
+    """The columns whose names the warehouse would not accept.
+
+    `adt_CD11b.1` becomes `adt_CD11b_1` before the table is written, and the
+    emitted SQL names the second because that is the column that exists. A
+    reader searching their own file for it finds nothing, which is how this
+    surfaced: matching a run's findings back to the uploaded CSV meant
+    re-deriving the rewrite by hand. Showing the map costs a paragraph and
+    keeps the statements runnable, which rewriting them would not.
+    """
+    renamed = presented.get("renamed") or {}
+    rows = "".join(
+        f"<div><dt>{html.escape(str(original))}</dt><dd>{html.escape(str(safe))}</dd></div>"
+        for safe, original in sorted(renamed.items())
+    )
+    return (
+        "<section><h2>Column names changed for SQL</h2>"
+        '<p class="prose">The statements name the second column because that is what the '
+        "warehouse table holds.</p>"
+        f'<dl class="renamed">{rows}</dl></section>'
     )
 
 
@@ -282,6 +307,11 @@ font-size:.85rem}
 .legend i{width:.85rem;height:.85rem;border-radius:50%;flex:none}
 .sw-b{background:var(--b)}.sw-l{background:var(--l)}.sw-r{background:var(--r)}
 .sw-n{background:var(--faint);opacity:.4}
+.renamed{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:.35rem .8rem;
+max-width:44rem;margin:0;font-family:var(--mono);font-size:.78rem}
+.renamed div{display:contents}.renamed dt,.renamed dd{margin:0;overflow-wrap:anywhere}
+.renamed dt{color:var(--text)}.renamed dd{color:var(--dim)}
+.renamed dd:before{content:"\\2192";color:var(--faint);margin-right:.8rem}
 .finds{display:flex;flex-direction:column}
 .find{display:grid;grid-template-columns:5.5rem 1fr;gap:0 1.5rem;padding:2.3rem 0;
 border-top:1px solid var(--rule)}
