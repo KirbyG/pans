@@ -170,3 +170,70 @@ def test_absolute_support_floor_protects_small_tables():
 def test_floor_below_one_is_rejected():
     with pytest.raises(ValueError):
         MiningParameters(min_support_floor=0)
+
+
+def gappy(n=400, seed=3):
+    """Planted structure, with missing values.
+
+    Gaps are what let an unbounded literal survive the uncovered floor. A bare
+    `IS NOT NULL` over a complete column selects everything and is refused for
+    leaving nothing out; over a column with holes it selects only the rows that
+    have a value, which can sit just inside the floor while still saying
+    nothing about them.
+    """
+    rng = np.random.default_rng(seed)
+    group = np.zeros(n, dtype=bool)
+    group[rng.choice(n, n // 3, replace=False)] = True
+
+    columns = {
+        "driver_a": np.where(group, rng.uniform(10, 20, n), rng.uniform(0, 9, n)),
+        "driver_b": np.where(group, rng.uniform(50, 60, n), rng.uniform(70, 99, n)),
+        "holey_a": rng.uniform(0, 100, n),
+        "holey_b": rng.uniform(0, 100, n),
+    }
+    for name in ("holey_a", "holey_b"):
+        column = columns[name]
+        column[rng.choice(n, n // 12, replace=False)] = np.nan
+    return columns, group
+
+
+def test_best_interval_never_returns_a_literal_with_neither_bound():
+    """A target of every row used to be matched perfectly by the whole column.
+
+    That interval renders as `IS NOT NULL`: a no-op under AND and a tautology
+    under OR. The scan must fall back to the best proper interval rather than
+    take the perfect score.
+    """
+    column = numeric_column("v", np.arange(100.0))
+    found = best_interval(column, np.ones(100, dtype=bool))
+
+    assert found is not None
+    assert not (found.lower is None and found.upper is None), found
+    assert found.jaccard < 1.0, "a bounded interval cannot match every row exactly"
+
+
+def test_a_column_of_one_value_offers_no_interval_at_all():
+    """The only span available is the whole column, so there is nothing to say."""
+    column = numeric_column("c", np.full(20, 7.0))
+    assert best_interval(column, np.ones(20, dtype=bool)) is None
+
+
+def test_a_one_sided_interval_is_still_allowed():
+    """Only *neither* bound is a tautology. One bound is a real restriction."""
+    values = np.arange(50.0)
+    found = best_interval(numeric_column("v", values), values >= 20)
+
+    assert found.lower == 20.0
+    assert found.upper is None
+
+
+def test_no_mined_description_contains_an_unbounded_atom():
+    columns, _ = gappy()
+    found = GreedyMiner.from_arrays(columns).mine(
+        list(columns), list(columns), MiningParameters()
+    )
+
+    assert found, "expected the planted association to still be found"
+    for red in found:
+        for sql in (red.left.to_sql(), red.right.to_sql()):
+            assert "IS NOT NULL" not in sql, sql

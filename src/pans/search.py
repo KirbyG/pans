@@ -79,6 +79,15 @@ def _scan(column: NumericColumn, cumulative: np.ndarray, target_size: int, cuts:
     union = size + target_size - intersection
 
     scores = np.where(union > 0, intersection / np.maximum(union, 1), 0.0)
+
+    # The span from the first cut to the last has no bound on either side, so it
+    # selects every non-null row: a no-op under AND and a tautology under OR. It
+    # can still score well -- against a target covering most of the table it
+    # scores very well -- and then it occupies a variable slot while saying
+    # nothing. Scoring it below zero drops it without dropping the column: the
+    # scan goes on to return the best *proper* interval instead.
+    scores = np.where((lo_cut == 0) & (hi_cut == column.cuts), -1.0, scores)
+
     best = int(np.argmax(scores))
     return int(lo_cut[best]), int(hi_cut[best]), float(scores[best]), int(intersection[best])
 
@@ -93,6 +102,10 @@ def best_interval(column: NumericColumn, target: np.ndarray) -> Interval | None:
 
     coarse = _cut_grid(column.cuts, COARSE_CUTS)
     lo, hi, score, _ = _scan(column, cumulative, target_size, coarse)
+    if score < 0:
+        # Every candidate was the whole column, which happens when there is only
+        # one cut to place. The column has no interval that says anything.
+        return None
 
     # Descend around each boundary independently, shrinking the radius until it
     # reaches individual cut points. Refining the whole span at once would build
@@ -117,6 +130,12 @@ def best_interval(column: NumericColumn, target: np.ndarray) -> Interval | None:
 
     support = int(column.boundaries[hi] - column.boundaries[lo])
     if support == 0:
+        return None
+    if score < 0 or (lo == 0 and hi == column.cuts):
+        # Refinement re-scans, so the whole-column span has to be refused here
+        # as well as in the coarse pass. The second half of this condition is
+        # belt and braces: it is what `IS NOT NULL` would be rendered from, and
+        # it is cheaper to check than to recognise later in a customer's email.
         return None
     return Interval(
         column=column.name,
