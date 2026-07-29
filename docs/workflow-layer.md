@@ -221,3 +221,30 @@ run uninformative:
 python -m ruff check <changed files>
 git stash -q -u && python -m ruff check . | tail -1 && git stash pop -q
 ```
+
+## Where the reference data lives
+
+Uploads are deleted thirty days after they arrive — the bucket carries a
+lifecycle rule on `submissions/` and nothing else does the deleting:
+
+```json
+{"action": {"type": "Delete"}, "condition": {"age": 30, "matchesPrefix": ["submissions/"]}}
+```
+
+So a file that a result is worth reproducing from cannot stay where it was
+uploaded. The periodic table is kept outside that prefix, which the rule does
+not match:
+
+```
+gs://spile-372020-ingestion/datasets/periodic-table.csv
+```
+
+118 elements, 28 columns, blanks and duplicate columns intact — `AtomicNumber`,
+`NumberofProtons` and `NumberofElectrons` are the same numbers three times, and
+one column is called `Group`, which is how the identifier quoting came to be
+needed. Copy it into a submission prefix server-side to re-run it, rather than
+downloading and re-uploading; the bytes never leave the cloud that way.
+
+`gs://spile-pans-findings` has no lifecycle configuration, so findings, reports
+and the snapshots taken before a change keep indefinitely. Only the input was
+ever at risk.
