@@ -143,6 +143,39 @@ server log; a local client may time out waiting because the refusal arrives
 before the body is read, which is an artefact of there being no front end
 buffering the request rather than a fault.
 
+## Entitlements
+
+A quota and an entitlement fail in opposite directions — the quota fails open,
+the ledger fails closed — so the same probe does not test both. The invalid-file
+trick does not reach the ledger either: validation refuses at 415 before the
+entitlement is consulted, which is deliberate, and means a probe needs a valid
+file and would start a real mine.
+
+`scripts/probe_entitlement.py` in the ingestion repository answers the question
+without the chain. It charges an address on `.invalid`, which cannot be a
+mailbox, and deletes every document it wrote:
+
+```bash
+services/ingress/.venv/bin/python scripts/probe_entitlement.py
+```
+
+What only real Firestore can settle is `firestore.Increment`: it is a sentinel
+the server resolves, so a local stand-in that adds one proves the stand-in.
+
+Which documents a subject owns, given the values:
+
+```bash
+services/ingress/.venv/bin/python -c "
+import os; os.environ['GCP_PROJECT_ID']='spile-372020'
+import sys; sys.path.insert(0, 'services/ingress')
+from app.services import identity
+for s in identity.subjects(email='<address>', client_ip='<ip>', visitor=''):
+    print(f'{s.kind}:{s.digest}')"
+```
+
+Enforcement is off unless `REQUIRE_ENTITLEMENT` is set, so the endpoint gives
+away every run until it is turned on.
+
 ## Publishing the library
 
 `uv build`, then upload with the credentials in the environment so the token is
