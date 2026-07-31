@@ -143,6 +143,86 @@ server log; a local client may time out waiting because the refusal arrives
 before the body is read, which is an artefact of there being no front end
 buffering the request rather than a fault.
 
+## Entitlements
+
+A quota and an entitlement fail in opposite directions — the quota fails open,
+the ledger fails closed — so the same probe does not test both. The invalid-file
+trick does not reach the ledger either: validation refuses at 415 before the
+entitlement is consulted, which is deliberate, and means a probe needs a valid
+file and would start a real mine.
+
+`scripts/probe_entitlement.py` in the ingestion repository answers the question
+without the chain. It charges an address on `.invalid`, which cannot be a
+mailbox, and deletes every document it wrote:
+
+```bash
+services/ingress/.venv/bin/python scripts/probe_entitlement.py
+```
+
+What only real Firestore can settle is `firestore.Increment`: it is a sentinel
+the server resolves, so a local stand-in that adds one proves the stand-in.
+
+Which documents a subject owns, given the values:
+
+```bash
+services/ingress/.venv/bin/python -c "
+import os; os.environ['GCP_PROJECT_ID']='spile-372020'
+import sys; sys.path.insert(0, 'services/ingress')
+from app.services import identity
+for s in identity.subjects(email='<address>', client_ip='<ip>', visitor=''):
+    print(f'{s.kind}:{s.digest}')"
+```
+
+Enforcement is off unless `REQUIRE_ENTITLEMENT` is set, so the endpoint gives
+away every run until it is turned on.
+
+## Payments
+
+Stripe hosts the payment page, so the service holds no card detail. What it
+holds is the mapping from a completed checkout back to a ledger subject, carried
+in the session's metadata as a digest.
+
+Nothing is offered for sale until `STRIPE_SECRET_KEY` and `STRIPE_PRICE_ID` are
+both set; a 402 then goes out with `checkout_url: null` rather than a link that
+fails. `STRIPE_WEBHOOK_SECRET` has no default at all — unset refuses events
+rather than trusting them, because the signature is the only thing between
+`/webhook/stripe` and anyone who can reach it minting runs.
+
+Deliver events to a local service without exposing it, using Stripe's own
+listener, which prints the signing secret it is using:
+
+```bash
+stripe listen --forward-to http://127.0.0.1:8099/webhook/stripe
+stripe trigger checkout.session.completed
+```
+
+A trigger produces a session with no metadata, so it credits nothing and logs
+that it named no subject. To exercise the credit, create a session the way the
+service does and pay it with a test card:
+
+```bash
+stripe checkout sessions create --mode=payment \
+  --line-items "price=$STRIPE_PRICE_ID,quantity=1" \
+  --success-url https://example.com/paid --cancel-url https://example.com/ \
+  --metadata "spile_subject_kind=email,spile_subject_digest=<digest>,spile_runs=1"
+```
+
+The digest comes from the subject derivation above. What the ledger recorded:
+
+```bash
+gcloud firestore documents get "entitlements/email:<digest>" --project=spile-372020 2>/dev/null \
+  || services/ingress/.venv/bin/python -c "
+from google.cloud import firestore
+d = firestore.Client(project='spile-372020').collection('entitlements').document('email:<digest>').get()
+print(d.to_dict())"
+```
+
+A payment is credited at most once however often it is reported: the guard
+document in `payments/<event_id>` and the credit are written in one transaction,
+so a redelivery finds the guard and returns `credited: false` with a 200. That
+200 matters — reporting a redelivery as a failure teaches Stripe to keep sending
+it.
+
 ## Publishing the library
 
 `uv build`, then upload with the credentials in the environment so the token is
