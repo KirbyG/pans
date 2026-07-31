@@ -112,18 +112,22 @@ def finding_rows(run: str, records: Sequence[Mapping], source: str = "") -> list
 
     Everything written before `pans.identity` existed has no `finding_id`, and
     the id is derivable from what those records do carry -- which is the reason
-    the parser in that module exists.
+    the parser in that module exists. The SQL kept in the derived index is
+    parsed and rendered again so pre-quoting records keep their identity while
+    reserved-word columns become executable BigQuery identifiers. The bucket
+    artifact remains exactly as written.
     """
     from pans.identity import claim_id_from_sql, finding_id_from_sql
 
     rows = []
     for record in records:
         table = record.get("source") or source
-        identifier = record.get("finding_id") or finding_id_from_sql(
-            table, record.get("left_sql", ""), record.get("right_sql", "")
-        )
         left_sql, right_sql = record.get("left_sql", ""), record.get("right_sql", "")
+        identifier = record.get("finding_id") or finding_id_from_sql(
+            table, left_sql, right_sql
+        )
         claim_identifier = record.get("claim_id") or claim_id_from_sql(left_sql, right_sql)
+        indexed_left_sql, indexed_right_sql = _indexed_sql(left_sql), _indexed_sql(right_sql)
         rows.append(
             {
                 "finding_id": identifier,
@@ -139,14 +143,27 @@ def finding_rows(run: str, records: Sequence[Mapping], source: str = "") -> list
                 "right_only": _integer(record.get("right_only")),
                 "both": _integer(record.get("both")),
                 "neither": _integer(record.get("neither")),
-                "left_sql": record.get("left_sql"),
-                "right_sql": record.get("right_sql"),
+                "left_sql": indexed_left_sql,
+                "right_sql": indexed_right_sql,
                 "left_columns": list(record.get("left_columns") or ()),
                 "right_columns": list(record.get("right_columns") or ()),
                 "attribute_disjoint": record.get("attribute_disjoint"),
             }
         )
     return rows
+
+
+def _indexed_sql(clause):
+    """The clause to store in the derived index, repaired when it is our dialect."""
+    if not isinstance(clause, str):
+        return clause
+
+    from pans.identity import parse_sql
+
+    try:
+        return parse_sql(clause).to_sql()
+    except ValueError:
+        return clause
 
 
 def run_row(run: str, status: Mapping) -> dict:

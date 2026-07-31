@@ -85,6 +85,50 @@ def test_an_id_already_on_the_record_is_kept_rather_than_recomputed():
     assert row["claim_id"] == "feedfacefeedface"
 
 
+def test_a_reserved_word_identifier_is_quoted_in_the_indexed_sql():
+    record = {
+        **RECORD,
+        "left_sql": "Group >= 4.0 AND NumberofProtons <= 86.0",
+        "left_columns": ["Group", "NumberofProtons"],
+    }
+    (row,) = finding_rows(RUN, [record])
+
+    assert row["left_sql"] == "`Group` >= 4.0 AND `NumberofProtons` <= 86.0"
+
+
+def test_already_quoted_sql_round_trips_unchanged_in_the_index():
+    (row,) = finding_rows(RUN, [RECORD])
+
+    assert row["left_sql"] == RECORD["left_sql"]
+    assert row["right_sql"] == RECORD["right_sql"]
+
+
+def test_sql_the_parser_cannot_read_is_indexed_verbatim():
+    record = {
+        **RECORD,
+        "finding_id": "deadbeefdeadbeef",
+        "claim_id": "feedfacefeedface",
+        "left_sql": "name = 'subaru'",
+    }
+    (row,) = finding_rows(RUN, [record])
+
+    assert row["left_sql"] == "name = 'subaru'"
+
+
+def test_sql_repair_keeps_ids_carried_by_the_record():
+    record = {
+        **RECORD,
+        "finding_id": "deadbeefdeadbeef",
+        "claim_id": "feedfacefeedface",
+        "left_sql": "Group >= 4.0 AND NumberofProtons <= 86.0",
+    }
+    (row,) = finding_rows(RUN, [record])
+
+    assert row["left_sql"] == "`Group` >= 4.0 AND `NumberofProtons` <= 86.0"
+    assert row["finding_id"] == "deadbeefdeadbeef"
+    assert row["claim_id"] == "feedfacefeedface"
+
+
 def test_a_finding_row_carries_the_run_and_the_table_it_was_mined_from():
     (row,) = finding_rows(RUN, [RECORD])
     assert row["run"] == RUN

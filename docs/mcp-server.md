@@ -39,6 +39,13 @@ findings does not license indexing the rows behind them. The column lists are
 asserted in `tests/test_index.py` rather than described here, because adding a
 column is the moment that could stop being true.
 
+When findings are copied into the derived index, their `left_sql` and
+`right_sql` clauses are parsed and re-rendered with quoted identifiers. The
+JSONL in the bucket is the original artifact and is not changed. Measured on
+2026-07-31, 68 of 2,339 indexed findings had clauses that BigQuery rejected
+because `Group` or `Natural` appeared as bare reserved-word identifiers,
+including 5 of the strongest 25 findings.
+
 Rebuild the whole index from the bucket:
 
 ```bash
