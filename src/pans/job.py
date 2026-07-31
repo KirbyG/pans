@@ -31,6 +31,8 @@ import os
 import sys
 import time
 import traceback
+from collections.abc import Mapping, Sequence
+from datetime import UTC, datetime
 
 
 def main(argv=None) -> int:
@@ -114,7 +116,8 @@ def _run(spec, record: dict) -> int:
     miner = GreedyMiner.from_arrays(columns)
     found = miner.mine(left, right, spec.parameters)
     resolved = miner.resolved_parameters()
-    written = write_records(spec.destination, as_records(found, spec.source, resolved, key))
+    records = as_records(found, spec.source, resolved, key)
+    written = write_records(spec.destination, records)
 
     record.update(
         {
@@ -122,6 +125,7 @@ def _run(spec, record: dict) -> int:
             "findings": len(found),
             "written": written,
             "resolved_parameters": dict(resolved),
+            "_finding_records": records,
         }
     )
     summary = {"source": spec.source, "resolved_parameters": dict(resolved)}
@@ -167,10 +171,12 @@ def _finish(spec, record: dict) -> None:
     from pans.warehouse import write_status
 
     where = spec.status_destination()
+    status = _public_record(record)
     if where:
         try:
-            write_status(where, record)
+            write_status(where, status)
             print(f"status -> {where}")
+            _append_index(spec, status, record.get("_finding_records") or [])
         except Exception as error:  # noqa: BLE001
             print(f"could not write status to {where}: {error}", file=sys.stderr)
 
@@ -189,6 +195,30 @@ def _finish(spec, record: dict) -> None:
         print(f"started {following} ({operation})")
     except Exception as error:  # noqa: BLE001
         print(f"could not start {following}: {error}", file=sys.stderr)
+
+
+def _public_record(record: Mapping) -> dict:
+    """The terminal status record, without process-local bookkeeping."""
+    return {key: value for key, value in record.items() if not str(key).startswith("_")}
+
+
+def _append_index(spec, status: Mapping, records: Sequence[Mapping]) -> None:
+    """Append this run to the derived index, without making the run depend on it."""
+    from pans import index
+    from pans.warehouse import GCS
+
+    location = GCS.match(spec.destination)
+    run = index.RUN_FROM_PREFIX.search(location.group(2)) if location else None
+    if not run:
+        return
+
+    try:
+        indexed_at = datetime.now(UTC).isoformat()
+        row, findings = index.rows_for(run.group(1), {**status, "indexed_at": indexed_at}, records)
+        index.write([row], findings, replace=False)
+        print(f"index -> {index.RUNS_TABLE}, {index.FINDINGS_TABLE}")
+    except Exception as error:  # noqa: BLE001
+        print(f"could not append index rows: {error}", file=sys.stderr)
 
 
 if __name__ == "__main__":
