@@ -204,12 +204,19 @@ def as_records(
     Every record carries the resolved parameters. A finding separated from the
     configuration that produced it cannot be re-derived, and the configuration
     that matters is the resolved one.
+
+    `rank` orders one run under one set of parameters and means nothing outside
+    it; `finding_id` is the name that survives, taken from the descriptions
+    themselves. See `pans.identity` for what it does and does not equate.
     """
+    from pans.identity import finding_id
+
     records = []
     for rank, red in enumerate(sorted(found, key=lambda r: -r.jaccard), 1):
         left_only, right_only, both, neither = red.contingency
         records.append(
             {
+                "finding_id": finding_id(source, red.left, red.right),
                 "rank": rank,
                 "jaccard": red.jaccard,
                 "support": red.support,
