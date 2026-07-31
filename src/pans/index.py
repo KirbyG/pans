@@ -57,6 +57,8 @@ FINDINGS_SCHEMA = [
     ("rank", "INTEGER", "NULLABLE"),
     ("jaccard", "FLOAT", "NULLABLE"),
     ("support", "INTEGER", "NULLABLE"),
+    ("redundancy_group", "STRING", "NULLABLE"),
+    ("redundancy_group_size", "INTEGER", "NULLABLE"),
     ("left_only", "INTEGER", "NULLABLE"),
     ("right_only", "INTEGER", "NULLABLE"),
     ("both", "INTEGER", "NULLABLE"),
@@ -78,6 +80,7 @@ RUNS_SCHEMA = [
     ("error", "STRING", "NULLABLE"),
     ("findings", "INTEGER", "NULLABLE"),
     ("written", "STRING", "NULLABLE"),
+    ("indexed_at", "TIMESTAMP", "NULLABLE"),
     ("elapsed_seconds", "FLOAT", "NULLABLE"),
     ("left_columns", "STRING", "REPEATED"),
     ("right_columns", "STRING", "REPEATED"),
@@ -89,12 +92,13 @@ RUNS_SCHEMA = [
     ("min_support", "STRING", "NULLABLE"),
     ("min_support_entities", "INTEGER", "NULLABLE"),
     ("min_uncovered", "STRING", "NULLABLE"),
+    ("redundancy_threshold", "STRING", "NULLABLE"),
     ("max_support_entities", "INTEGER", "NULLABLE"),
     # The whole mapping as written, so nothing is lost to the lifting above.
     ("resolved_parameters", "STRING", "NULLABLE"),
 ]
 
-LIFTED = ("engine", "pans_version", "min_support", "min_uncovered")
+LIFTED = ("engine", "pans_version", "min_support", "min_uncovered", "redundancy_threshold")
 LIFTED_INTEGER = ("min_support_entities", "max_support_entities")
 
 
@@ -129,6 +133,8 @@ def finding_rows(run: str, records: Sequence[Mapping], source: str = "") -> list
                 "rank": _integer(record.get("rank")),
                 "jaccard": _number(record.get("jaccard")),
                 "support": _integer(record.get("support")),
+                "redundancy_group": record.get("redundancy_group"),
+                "redundancy_group_size": _integer(record.get("redundancy_group_size")),
                 "left_only": _integer(record.get("left_only")),
                 "right_only": _integer(record.get("right_only")),
                 "both": _integer(record.get("both")),
@@ -168,6 +174,7 @@ def run_row(run: str, status: Mapping) -> dict:
         "error": status.get("error"),
         "findings": _integer(status.get("findings")),
         "written": status.get("written"),
+        "indexed_at": status.get("indexed_at"),
         "elapsed_seconds": _number(status.get("elapsed_seconds")),
         "left_columns": left_columns,
         "right_columns": right_columns,
@@ -277,10 +284,12 @@ def backfill(prefix: str = FINDINGS_PREFIX, storage_client=None, bigquery_client
 # remembering to ask for it.
 PROVENANCE = """
     f.finding_id, f.claim_id, f.run, f.source, f.rank, f.jaccard, f.support,
+    f.redundancy_group, f.redundancy_group_size,
     f.left_only, f.right_only, f.both, f.neither,
     f.left_sql, f.right_sql, f.left_columns, f.right_columns, f.attribute_disjoint,
     r.key, r.rows AS source_rows, r.table_fingerprint, r.engine, r.pans_version,
-    r.min_support, r.min_support_entities, r.min_uncovered, r.resolved_parameters
+    r.min_support, r.min_support_entities, r.min_uncovered, r.redundancy_threshold,
+    r.resolved_parameters
 """
 
 # `STRPOS` rather than `LIKE`: a column called `body_longevity_yr` is full of

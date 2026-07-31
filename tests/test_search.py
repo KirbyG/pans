@@ -109,6 +109,7 @@ def test_resolved_parameters_include_unsupplied_defaults():
     # Supplied, and defaults the caller never mentioned.
     assert resolved["min_support"] == "0.02"
     assert resolved["max_variables_left"] == "4"
+    assert resolved["redundancy_threshold"] == "0.9"
     assert resolved["coarse_cuts"] == "48"
     assert resolved["refine_points"] == "16"
     assert resolved["engine"] == "pans.search.GreedyMiner"

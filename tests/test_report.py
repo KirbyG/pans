@@ -113,6 +113,65 @@ def test_records_round_trip_from_what_a_run_actually_writes(tmp_path):
     assert "support 1 of 4" in text
 
 
+def test_records_group_findings_by_extent_overlap():
+    import numpy as np
+
+    from pans.mining import Literal, Redescription
+
+    found = [
+        Redescription(
+            left=Literal("a", lower=2.0),
+            right=Literal("b", lower=2.0),
+            left_extent=np.array([1, 1, 0, 0], dtype=bool),
+            right_extent=np.array([1, 1, 0, 0], dtype=bool),
+        ),
+        Redescription(
+            left=Literal("c", lower=1.0),
+            right=Literal("d", lower=1.0),
+            left_extent=np.array([0, 0, 1, 1], dtype=bool),
+            right_extent=np.array([0, 0, 1, 1], dtype=bool),
+        ),
+        Redescription(
+            left=Literal("e", lower=0.5),
+            right=Literal("f", lower=0.5),
+            left_extent=np.array([1, 1, 0, 0], dtype=bool),
+            right_extent=np.array([1, 1, 0, 0], dtype=bool),
+        ),
+    ]
+
+    records = as_records(
+        found, "proj.data.communities", {**RESOLVED, "redundancy_threshold": "0.9"}
+    )
+
+    assert records[0]["redundancy_group"] == records[0]["finding_id"]
+    assert records[2]["redundancy_group"] == records[0]["finding_id"]
+    assert records[0]["redundancy_group_size"] == 2
+    assert records[2]["redundancy_group_size"] == 2
+    assert records[1]["redundancy_group"] == records[1]["finding_id"]
+    assert records[1]["redundancy_group_size"] == 1
+
+
+def test_records_honour_the_redundancy_threshold():
+    import numpy as np
+
+    from pans.mining import Literal, Redescription
+
+    found = [
+        Redescription(Literal("a"), Literal("b"), np.array([1, 1]), np.array([1, 1])),
+        Redescription(Literal("c"), Literal("d"), np.array([1, 1]), np.array([1, 1])),
+        Redescription(Literal("e"), Literal("f"), np.array([0, 1]), np.array([0, 1])),
+    ]
+
+    records = as_records(
+        found, "proj.data.communities", {**RESOLVED, "redundancy_threshold": "1.1"}
+    )
+
+    assert [record["redundancy_group"] for record in records] == [
+        record["finding_id"] for record in records
+    ]
+    assert [record["redundancy_group_size"] for record in records] == [1, 1, 1]
+
+
 def test_findings_are_ordered_by_rank_not_by_line_order(tmp_path):
     shuffled = tmp_path / "findings.jsonl"
     shuffled.write_text(

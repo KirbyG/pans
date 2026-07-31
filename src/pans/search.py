@@ -195,6 +195,7 @@ class GreedyMiner:
             "min_support_entities": str(floor),
             "min_support_floor": str(parameters.min_support_floor),
             "min_uncovered": str(parameters.min_uncovered),
+            "redundancy_threshold": str(parameters.redundancy_threshold),
             "max_support_entities": str(ceiling),
             "max_variables_left": str(parameters.max_variables_left),
             "max_variables_right": str(parameters.max_variables_right),

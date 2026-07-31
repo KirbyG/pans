@@ -20,6 +20,8 @@ RECORD = {
     "rank": 1,
     "jaccard": 1.0,
     "support": 42,
+    "redundancy_group": "006399b3b3d21550",
+    "redundancy_group_size": 3,
     "left_sql": "`NumberofProtons` <= 42.0",
     "left_columns": ["NumberofProtons"],
     "right_sql": "`SpecificHeat` >= 0.248",
@@ -52,6 +54,7 @@ STATUS = {
         "min_support": "0.02",
         "min_support_entities": "20",
         "min_uncovered": "0.5",
+        "redundancy_threshold": "0.9",
         "max_support_entities": "59",
         "coarse_cuts": "48",
     },
@@ -101,6 +104,15 @@ def test_the_parameters_that_decide_what_counted_are_lifted_into_columns():
     assert row["min_support"] == "0.02"
     assert row["min_support_entities"] == 20
     assert row["max_support_entities"] == 59
+    assert row["redundancy_threshold"] == "0.9"
+
+
+def test_old_findings_without_redundancy_fields_index_as_nulls():
+    record = {k: v for k, v in RECORD.items() if not k.startswith("redundancy_")}
+    (row,) = finding_rows(RUN, [record])
+
+    assert row["redundancy_group"] is None
+    assert row["redundancy_group_size"] is None
 
 
 def test_a_run_row_carries_a_fingerprint_of_the_table_shape():
@@ -135,15 +147,16 @@ def test_the_indexed_columns_are_a_fixed_reviewed_list():
     stop being true, so the list is asserted rather than described."""
     assert row_names(FINDINGS_SCHEMA) == {
         "finding_id", "claim_id", "run", "source", "rank", "jaccard", "support",
+        "redundancy_group", "redundancy_group_size",
         "left_only", "right_only", "both", "neither",
         "left_sql", "right_sql", "left_columns", "right_columns", "attribute_disjoint",
     }  # fmt: skip
     assert row_names(RUNS_SCHEMA) == {
         "run", "source", "rows", "table_fingerprint", "key", "outcome", "error",
         "findings", "written",
-        "elapsed_seconds", "left_columns", "right_columns", "unassigned_columns",
+        "indexed_at", "elapsed_seconds", "left_columns", "right_columns", "unassigned_columns",
         "engine", "pans_version", "min_support", "min_support_entities",
-        "min_uncovered", "max_support_entities", "resolved_parameters",
+        "min_uncovered", "redundancy_threshold", "max_support_entities", "resolved_parameters",
     }  # fmt: skip
 
 

@@ -201,6 +201,8 @@ class MiningParameters:
     Without a floor here the search converges on tautologies: two descriptions
     that each select everything agree perfectly and say nothing.
     """
+    redundancy_threshold: float = 0.9
+    """Extent Jaccard at which findings are reported as saying the same rows."""
     max_variables_left: int = 4
     max_variables_right: int = 4
     allow_negation: bool = False
@@ -256,6 +258,8 @@ class MiningParameters:
             raise ValueError("min_support cannot be negative")
         if self.min_uncovered < 0:
             raise ValueError("min_uncovered cannot be negative")
+        if self.redundancy_threshold < 0:
+            raise ValueError("redundancy_threshold cannot be negative")
         if self.min_support_floor < 1:
             raise ValueError("min_support_floor must be at least 1")
         object.__setattr__(self, "engine_options", dict(self.engine_options or {}))

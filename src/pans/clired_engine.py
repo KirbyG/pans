@@ -92,6 +92,7 @@ class ClíredMiner:
             **DEFAULTS,
             "min_itm_in": str(parameters.min_support),
             "min_itm_out": str(parameters.min_uncovered),
+            "redundancy_threshold": str(parameters.redundancy_threshold),
             "max_var_s0": str(parameters.max_variables_left),
             "max_var_s1": str(parameters.max_variables_right),
             "neg_query": negation,

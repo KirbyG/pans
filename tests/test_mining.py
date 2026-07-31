@@ -100,3 +100,8 @@ def test_engine_options_default_to_an_empty_mapping_not_none():
 def test_negative_minimum_support_is_rejected():
     with pytest.raises(ValueError):
         MiningParameters(min_support=-0.1)
+
+
+def test_negative_redundancy_threshold_is_rejected():
+    with pytest.raises(ValueError):
+        MiningParameters(redundancy_threshold=-0.1)

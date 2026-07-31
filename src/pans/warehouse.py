@@ -214,15 +214,23 @@ def as_records(
     from pans.identity import claim_id, finding_id
 
     records = []
-    for rank, red in enumerate(sorted(found, key=lambda r: -r.jaccard), 1):
+    ranked = sorted(found, key=lambda r: -r.jaccard)
+    extents = [red.left_extent & red.right_extent for red in ranked]
+    groups = _redundancy_groups(extents, float(resolved.get("redundancy_threshold", 0.9)))
+    identifiers = [finding_id(source, red.left, red.right) for red in ranked]
+
+    for rank, red in enumerate(ranked, 1):
         left_only, right_only, both, neither = red.contingency
+        group = groups[rank - 1]
         records.append(
             {
-                "finding_id": finding_id(source, red.left, red.right),
+                "finding_id": identifiers[rank - 1],
                 "claim_id": claim_id(red.left, red.right),
                 "rank": rank,
                 "jaccard": red.jaccard,
                 "support": red.support,
+                "redundancy_group": identifiers[group],
+                "redundancy_group_size": groups.count(group),
                 "left_only": left_only,
                 "right_only": right_only,
                 "both": both,
@@ -241,6 +249,32 @@ def as_records(
             }
         )
     return records
+
+
+def _redundancy_groups(extents: Sequence[np.ndarray], threshold: float) -> list[int]:
+    """Component representative per extent, as the highest-ranked member index."""
+    parent = list(range(len(extents)))
+
+    def find(index: int) -> int:
+        while parent[index] != index:
+            parent[index] = parent[parent[index]]
+            index = parent[index]
+        return index
+
+    def union(left: int, right: int) -> None:
+        left_root, right_root = find(left), find(right)
+        if left_root != right_root:
+            parent[max(left_root, right_root)] = min(left_root, right_root)
+
+    for right, right_extent in enumerate(extents):
+        for left in range(right):
+            left_extent = extents[left]
+            union_size = int((left_extent | right_extent).sum())
+            overlap = int((left_extent & right_extent).sum()) / union_size if union_size else 0.0
+            if overlap >= threshold:
+                union(left, right)
+
+    return [find(index) for index in range(len(extents))]
 
 
 def write_status(location: str, record: Mapping, client=None) -> str:

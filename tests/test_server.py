@@ -16,6 +16,8 @@ ROW = {
     "rank": 1,
     "jaccard": 1.0,
     "support": 42,
+    "redundancy_group": "006399b3b3d21550",
+    "redundancy_group_size": 2,
     "left_only": 0,
     "right_only": 0,
     "both": 42,
@@ -32,6 +34,7 @@ ROW = {
     "min_support": "0.02",
     "min_support_entities": 20,
     "min_uncovered": "0.5",
+    "redundancy_threshold": "0.9",
     "resolved_parameters": {"coarse_cuts": "48"},
     "also_found_in": [
         {
@@ -103,6 +106,10 @@ def test_every_finding_carries_the_provenance_that_qualifies_it():
     }
     assert finding["statistics"]["jaccard"] == 1.0
     assert finding["statistics"]["support"] == 42
+    assert finding["statistics"]["redundancy"] == {
+        "group": "006399b3b3d21550",
+        "size": 2,
+    }
     assert finding["statistics"]["contingency"] == {
         "left_only": 0,
         "right_only": 0,
@@ -115,6 +122,7 @@ def test_every_finding_carries_the_provenance_that_qualifies_it():
     assert finding["mined_from"]["run"] == ROW["run"]
     assert finding["parameters"]["min_support"] == "0.02"
     assert finding["parameters"]["min_uncovered"] == "0.5"
+    assert finding["parameters"]["redundancy_threshold"] == "0.9"
     assert finding["parameters"]["pans_version"] == "0.2.7"
 
 
@@ -178,7 +186,22 @@ def test_the_boundary_fixes_disjointness_and_the_run_floor_on(captured):
 
 def test_neither_filter_is_reachable_as_a_tool_argument():
     arguments = set(tools()["search_findings"].input_schema.get("properties", {}))
-    assert not arguments & {"attribute_disjoint_only", "respect_run_floor"}
+    assert not arguments & {"attribute_disjoint_only", "respect_run_floor", "redundancy"}
+
+
+def test_search_does_not_filter_findings_that_share_a_redundancy_group(monkeypatch):
+    first = {**ROW, "finding_id": "first", "redundancy_group": "first"}
+    second = {**ROW, "finding_id": "second", "redundancy_group": "first"}
+    monkeypatch.setattr(index, "search", lambda **kwargs: [first, second])
+
+    result = invoke("search_findings", {})
+
+    assert result["returned"] == 2
+    assert [finding["finding_id"] for finding in result["findings"]] == ["first", "second"]
+    assert [finding["statistics"]["redundancy"]["group"] for finding in result["findings"]] == [
+        "first",
+        "first",
+    ]
 
 
 @pytest.mark.parametrize(
@@ -218,6 +241,7 @@ def test_a_run_record_carries_the_view_assignment_and_resolved_parameters(monkey
             "source": "p.d.t",
             "rows": 118,
             "outcome": "succeeded",
+            "indexed_at": "2026-07-31T12:34:56+00:00",
             "left_columns": ["a"],
             "right_columns": ["b"],
             "unassigned_columns": ["c"],
@@ -226,6 +250,7 @@ def test_a_run_record_carries_the_view_assignment_and_resolved_parameters(monkey
     )
     result = invoke("get_run", {"run": "492c1d00"})
     assert result["views"]["unassigned_columns"] == ["c"]
+    assert result["indexed_at"] == "2026-07-31T12:34:56+00:00"
     assert result["resolved_parameters"]["min_support"] == "0.02"
 
 

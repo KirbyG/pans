@@ -29,7 +29,9 @@ into typed columns beside it, and the whole mapping is kept as JSON so the
 lifting loses nothing.
 
 `runs` carries the runs that produced nothing, including the ones that failed.
-What has been mined is a different question from what was found.
+What has been mined is a different question from what was found. `indexed_at`
+is set when a finished run is appended to the derived index, and is `null` for
+bucket artifacts that did not record an index write.
 
 Both tables hold findings and statistics. Neither holds a row of any source
 table: the index is the reports layer described in `README.md`, and indexing
@@ -67,6 +69,18 @@ The id can be computed from the structured descriptions a run holds, or read
 back out of written SQL by `finding_id_from_sql`. The second route is what lets
 findings already in the bucket be indexed without re-mining them, and
 `tests/test_identity.py` asserts the two routes agree.
+
+## Redundancy by extent
+
+Each current finding records a `redundancy_group`: the `finding_id` of the
+highest-ranked finding in the same single-linkage extent-overlap group. The
+overlap is Jaccard over the rows both descriptions cover, `(left_extent &
+right_extent) / (left_extent | right_extent)`, at the run's recorded
+`redundancy_threshold`. `redundancy_group_size` is the number of findings in
+that group.
+
+The server reports this grouping and does not collapse or filter on it. A
+`null` group means the run predates this field, not that the finding is unique.
 
 ## The server
 
@@ -109,7 +123,7 @@ rationalize noise, and plausible explanation of spurious correlation is close
 to their signature error. So each finding arrives with the statistics that
 qualify it, the table it was mined from and that table's height, the run and
 the rank within it, the parameters that decided what counted, whether the sides
-were attribute-disjoint, and a caveat.
+were attribute-disjoint, the extent-overlap redundancy group, and a caveat.
 
 The caveat is attached per finding rather than per session, because a
 session-level note is one a model drops when it quotes a single result.

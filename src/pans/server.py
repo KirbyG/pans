@@ -79,6 +79,9 @@ def qualify(row: dict) -> dict:
     still runs, and a guessed column name does not. `finding_id` is the citable
     id for this claim over this table; `claim_id` is the source-free id search
     uses to keep repeated uploads from filling a result list with one fact.
+    The server reports extent-overlap redundancy groups and does not act on
+    them. A `null` group means the run predates grouping, not that the finding
+    is unique.
     """
     rows = row.get("source_rows") or 0
     support = row.get("support") or 0
@@ -112,6 +115,10 @@ def qualify(row: dict) -> dict:
         "statistics": {
             "jaccard": row.get("jaccard"),
             "support": support,
+            "redundancy": {
+                "group": row.get("redundancy_group"),
+                "size": row.get("redundancy_group_size"),
+            },
             "contingency": {
                 "left_only": row.get("left_only"),
                 "right_only": row.get("right_only"),
@@ -135,6 +142,7 @@ def qualify(row: dict) -> dict:
             "min_support": row.get("min_support"),
             "min_support_entities": row.get("min_support_entities"),
             "min_uncovered": row.get("min_uncovered"),
+            "redundancy_threshold": row.get("redundancy_threshold"),
         },
         "caveat": CAVEAT,
     }
@@ -250,6 +258,7 @@ def _run(row: dict) -> dict:
         "error": row.get("error"),
         "findings": row.get("findings"),
         "indexed": row.get("indexed"),
+        "indexed_at": row.get("indexed_at"),
         "elapsed_seconds": row.get("elapsed_seconds"),
         "views": {
             "left_columns": list(row.get("left_columns") or ()),
