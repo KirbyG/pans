@@ -287,6 +287,8 @@ def search(
     source: str = "",
     run: str = "",
     limit: int = 20,
+    attribute_disjoint_only: bool = True,
+    respect_run_floor: bool = True,
     client=None,
 ) -> list[dict]:
     """Distinct findings matching a column or clause substring, strongest first.
@@ -302,6 +304,22 @@ def search(
     telling a model the same thing twice and letting it count that as
     corroboration. Deduplication is one of the four things a stable id was for
     (#32); `get_finding` is where the individual occurrences remain visible.
+
+    Two filters default to on because `docs/architecture.md` puts anything
+    mechanically enforceable below the interpretive layer, "where it cannot be
+    reasoned away by something generating explanations":
+
+    - `attribute_disjoint_only` drops pairs whose sides share a column, which
+      can be a restatement rather than a finding. Nothing in the bucket is
+      currently non-disjoint, so this costs nothing today and is a floor for
+      what arrives later.
+    - `respect_run_floor` drops findings below the support floor their own run
+      resolved. All 2,339 satisfy it, so it is a consistency check rather than
+      a filter -- and the moment it stops being one, that is drift worth
+      catching rather than serving.
+
+    Both are arguments here and neither is at the tool boundary, where they are
+    fixed on.
     """
     from google.cloud import bigquery
 
@@ -315,6 +333,8 @@ def search(
           AND (@source = '' OR f.source = @source)
           AND (@run = '' OR f.run = @run)
           AND (@needle = '' OR ({MATCHES}))
+          AND (NOT @attribute_disjoint_only OR f.attribute_disjoint)
+          AND (NOT @respect_run_floor OR f.support >= IFNULL(r.min_support_entities, 0))
         QUALIFY ROW_NUMBER() OVER (
             PARTITION BY f.finding_id ORDER BY f.jaccard DESC, f.support DESC, f.rank
         ) = 1
@@ -331,6 +351,10 @@ def search(
             bigquery.ScalarQueryParameter("source", "STRING", source),
             bigquery.ScalarQueryParameter("run", "STRING", run),
             bigquery.ScalarQueryParameter("limit", "INT64", int(limit)),
+            bigquery.ScalarQueryParameter(
+                "attribute_disjoint_only", "BOOL", bool(attribute_disjoint_only)
+            ),
+            bigquery.ScalarQueryParameter("respect_run_floor", "BOOL", bool(respect_run_floor)),
         ],
     )
 

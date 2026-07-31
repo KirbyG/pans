@@ -16,7 +16,14 @@ dependencies = [
 ]
 
 [dependency-groups]
-dev = ["pytest>=8.0", "ruff>=0.9"]
+dev = ["pytest>=8.0", "ruff>=0.9", { include-group = "mcp" }]
+# `pans.server` only. The miner does not import it, so a job image does not
+# carry it; `dev` includes it because `tests/test_server.py` asserts the tool
+# surface and a skipped test asserts nothing.
+#
+# 2.0 rather than 1.x: the server is built on `mcp.server.MCPServer`, which
+# does not exist before it.
+mcp = ["mcp>=2.0"]
 # Extended runs live in notebooks, driven over the Jupyter MCP server. The
 # jupyterlab and jupyter-collaboration versions are the pair that server pins;
 # the collaboration stack and pycrdt track each other closely enough that
