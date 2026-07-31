@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from pans.mining import MiningParameters
+from pans.mining import MiningParameters, pans_version
 from pans.predicates import numeric_column
 from pans.search import GreedyMiner, best_interval
 
@@ -112,6 +112,22 @@ def test_resolved_parameters_include_unsupplied_defaults():
     assert resolved["coarse_cuts"] == "48"
     assert resolved["refine_points"] == "16"
     assert resolved["engine"] == "pans.search.GreedyMiner"
+
+
+def test_the_record_names_the_version_that_produced_it():
+    """The class name is stable across releases that changed the search.
+
+    `pans.search.GreedyMiner` meant a different search in 0.2.0 than in 0.2.7,
+    so a record carrying only the identity cannot tell two incomparable runs
+    apart. Asserting the field is present and non-empty rather than asserting a
+    number, because the number is whatever is installed.
+    """
+    columns, _ = planted()
+    miner = GreedyMiner.from_arrays(columns)
+    miner.mine(["driver_a"], ["driver_b"], MiningParameters())
+
+    assert miner.resolved_parameters()["pans_version"] == pans_version()
+    assert miner.resolved_parameters()["pans_version"]
 
 
 def test_engine_options_pass_through_into_the_record():

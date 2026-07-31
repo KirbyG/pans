@@ -18,7 +18,14 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from pans.mining import Description, Junction, Literal, MiningParameters, Redescription
+from pans.mining import (
+    Description,
+    Junction,
+    Literal,
+    MiningParameters,
+    Redescription,
+    pans_version,
+)
 from pans.predicates import NumericColumn, numeric_column
 
 # Candidate cut points examined in the coarse pass. The refinement pass then
@@ -201,6 +208,7 @@ class GreedyMiner:
             "refine_points": str(REFINE_POINTS),
             "refine_shrink": str(REFINE_SHRINK),
             "engine": "pans.search.GreedyMiner",
+            "pans_version": pans_version(),
             **dict(parameters.engine_options),
         }
 

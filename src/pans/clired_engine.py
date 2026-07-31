@@ -23,7 +23,7 @@ from pathlib import Path
 import numpy as np
 
 from pans.clired_query import to_description
-from pans.mining import MiningParameters, Redescription
+from pans.mining import MiningParameters, Redescription, pans_version
 
 EXECUTABLE = "exec_clired"
 
@@ -67,7 +67,16 @@ class ClíredMiner:
             raise ValueError(f"clired needs disjoint views; {sorted(overlap)} appear on both sides")
 
         settings = self._settings(parameters)
-        self._resolved = {**settings, "engine": f"clired:{self.executable}"}
+        # `pans_version` is this adapter's version, not clired's. It is the one
+        # that governs how the preferences were written and how `out_.queries`
+        # was parsed, which is what a disagreement between two runs of the same
+        # binary would be explained by. clired's own version is not reachable
+        # without invoking it and is still missing from this record.
+        self._resolved = {
+            **settings,
+            "engine": f"clired:{self.executable}",
+            "pans_version": pans_version(),
+        }
 
         with tempfile.TemporaryDirectory() as workspace:
             directory = Path(workspace)

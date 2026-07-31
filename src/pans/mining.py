@@ -6,11 +6,33 @@ another name, and substituting the engine then means rewriting everything above
 it. See `docs/architecture.md`.
 """
 
+import importlib.metadata
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
 import numpy as np
+
+
+def pans_version() -> str:
+    """Which release of this library resolved the parameters and ran the search.
+
+    `docs/architecture.md` asks a run record for engine identity *and* version,
+    because "output schemas drift between releases". The identity alone is not
+    enough here either: `pans.search.GreedyMiner` named a different search in
+    0.2.0 than in 0.2.7 — what gets loaded, which intervals are admitted and how
+    identifiers are quoted all changed underneath the name. Two runs with equal
+    `resolved_parameters` and different versions are not comparable, and without
+    this field nothing says so.
+
+    Returns "unknown" rather than raising. A source checkout with nothing
+    installed still mines; refusing to run because the metadata is absent would
+    trade a complete record for no record at all.
+    """
+    try:
+        return importlib.metadata.version("spile-pans")
+    except importlib.metadata.PackageNotFoundError:
+        return "unknown"
 
 
 @dataclass(frozen=True)
