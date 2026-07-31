@@ -1,6 +1,14 @@
 import pytest
 
-from pans.identity import finding_id, finding_id_from_sql, normal_form, parse_sql
+from pans.identity import (
+    claim_id,
+    claim_id_from_sql,
+    finding_id,
+    finding_id_from_sql,
+    normal_form,
+    parse_sql,
+    table_fingerprint,
+)
 from pans.mining import Junction, Literal
 
 TABLE = "spile-372020.uploads.sub_492c1d00bee3469095738c13316dd3db"
@@ -20,6 +28,12 @@ def test_the_same_pair_over_a_different_table_gets_a_different_id():
     assert finding_id(TABLE, left, right) != finding_id("p.d.other", left, right)
 
 
+def test_the_same_pair_over_different_tables_has_one_claim_id():
+    left, right = both("Protons", None, 42.0), both("SpecificHeat", 0.248, None)
+    assert claim_id(left, right) == claim_id(left, right)
+    assert finding_id(TABLE, left, right) != finding_id("p.d.other", left, right)
+
+
 def test_the_id_fits_in_a_url():
     identifier = finding_id(TABLE, both("a", 1.0, None), both("b", None, 2.0))
     assert len(identifier) == 16
@@ -29,6 +43,7 @@ def test_the_id_fits_in_a_url():
 def test_swapping_the_sides_is_the_same_finding():
     left, right = both("Protons", None, 42.0), both("SpecificHeat", 0.248, None)
     assert finding_id(TABLE, left, right) == finding_id(TABLE, right, left)
+    assert claim_id(left, right) == claim_id(right, left)
 
 
 def test_conjuncts_commute():
@@ -37,6 +52,7 @@ def test_conjuncts_commute():
     backward = Junction("AND", (b, a))
     other = both("c", 0.0, None)
     assert finding_id(TABLE, forward, other) == finding_id(TABLE, backward, other)
+    assert claim_id(forward, other) == claim_id(backward, other)
 
 
 def test_nesting_a_junction_of_the_same_operator_is_not_a_level():
@@ -51,6 +67,7 @@ def test_a_conjunct_repeated_is_a_conjunct():
     assert finding_id(TABLE, Junction("AND", (a, b, a)), b) == finding_id(
         TABLE, Junction("AND", (a, b)), b
     )
+    assert claim_id(Junction("AND", (a, b, a)), b) == claim_id(Junction("AND", (a, b)), b)
 
 
 def test_two_bounds_on_a_column_are_one_interval():
@@ -59,6 +76,7 @@ def test_two_bounds_on_a_column_are_one_interval():
     whole = both("a", 1.0, 3.0)
     other = both("b", 0.0, None)
     assert finding_id(TABLE, split, other) == finding_id(TABLE, whole, other)
+    assert claim_id(split, other) == claim_id(whole, other)
 
 
 def test_an_integer_bound_and_a_float_bound_are_one_bound():
@@ -130,6 +148,19 @@ def test_the_id_read_back_out_of_the_sql_is_the_id_the_description_had(descripti
     assert finding_id_from_sql(TABLE, description.to_sql(), other.to_sql()) == finding_id(
         TABLE, description, other
     )
+    assert claim_id_from_sql(description.to_sql(), other.to_sql()) == claim_id(description, other)
+
+
+def test_table_fingerprint_is_stable_under_column_reordering_and_duplicates():
+    assert table_fingerprint(["a", "b", "a"], 118) == table_fingerprint(["b", "a"], 118)
+
+
+def test_table_fingerprint_changes_when_the_row_count_changes():
+    assert table_fingerprint(["a", "b"], 118) != table_fingerprint(["a", "b"], 119)
+
+
+def test_table_fingerprint_is_absent_when_columns_are_absent():
+    assert table_fingerprint([], 118) is None
 
 
 def test_a_quoted_column_name_containing_an_operator_survives_the_parser():

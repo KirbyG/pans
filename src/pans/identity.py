@@ -8,7 +8,8 @@ sweep, or recognised as one already rejected.
 
 The identity that means something is the pair of descriptions over the source
 table. A digest over them gives an id two runs agree on when they found the
-same thing, which is exactly the property wanted.
+same thing over that table, which is exactly the property wanted for a citable
+finding.
 
 ## What normalization does and does not equate
 
@@ -52,6 +53,16 @@ correct primitives." This is the syntactic identifier, the cheap and exact one
 that fits in a URL. The extent-based one -- two findings select the same rows,
 whatever they are written as -- needs a row identity that survives a re-read of
 the table, and an unordered `SELECT` from the warehouse does not provide one.
+
+There is still a second question a result list has to answer. `finding_id`
+names a claim about one table, and it is the identifier to cite. `claim_id`
+names the predicate pair without the source, and it is the identifier that
+stops a search response spending eight slots on one fact when the same CSV was
+uploaded eight times. It is not enough by itself: two unrelated customers can
+both have a column called `age` and a cut at `age <= 30`, so search collapse is
+gated by `table_fingerprint`, a digest of the source shape rather than of the
+source name. That makes re-uploads of the same file collapse without claiming
+that two customers' tables are one table.
 """
 
 import hashlib
@@ -98,14 +109,37 @@ def finding_id_from_sql(source: str, left_sql: str, right_sql: str) -> str:
     return _digest(normal_form(source, parse_sql(left_sql), parse_sql(right_sql)))
 
 
+def claim_id(left, right) -> str:
+    """A stable id for the pair of descriptions, independent of source table."""
+    return _digest(claim_form(left, right))
+
+
+def claim_id_from_sql(left_sql: str, right_sql: str) -> str:
+    """The source-free id, from written SQL rather than structured descriptions."""
+    return _digest(claim_form(parse_sql(left_sql), parse_sql(right_sql)))
+
+
 def normal_form(source: str, left, right) -> str:
     """The exact string the id is a digest of.
 
     Printable on purpose. An identifier whose disagreements cannot be
     inspected is an identifier that gets worked around rather than fixed.
     """
+    return f"{json.dumps(source)}::{claim_form(left, right)}"
+
+
+def claim_form(left, right) -> str:
+    """The source-free canonical string for the pair of descriptions."""
     sides = sorted(_render(_normalize(side)) for side in (left, right))
-    return f"{json.dumps(source)}::{sides[0]}::{sides[1]}"
+    return f"{sides[0]}::{sides[1]}"
+
+
+def table_fingerprint(columns, rows) -> str | None:
+    """A digest of a table's shape, or `None` when no columns are known."""
+    unique = sorted({str(column) for column in columns if column is not None})
+    if not unique:
+        return None
+    return _digest(json.dumps({"columns": unique, "rows": rows}, sort_keys=True))
 
 
 def parse_sql(clause: str):

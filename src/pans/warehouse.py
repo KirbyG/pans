@@ -206,10 +206,12 @@ def as_records(
     that matters is the resolved one.
 
     `rank` orders one run under one set of parameters and means nothing outside
-    it; `finding_id` is the name that survives, taken from the descriptions
-    themselves. See `pans.identity` for what it does and does not equate.
+    it; `finding_id` is the citable name that survives, taken from the
+    descriptions and the source. `claim_id` is the source-free name used when a
+    result list collapses repeated uploads of the same table. See
+    `pans.identity` for what each does and does not equate.
     """
-    from pans.identity import finding_id
+    from pans.identity import claim_id, finding_id
 
     records = []
     for rank, red in enumerate(sorted(found, key=lambda r: -r.jaccard), 1):
@@ -217,6 +219,7 @@ def as_records(
         records.append(
             {
                 "finding_id": finding_id(source, red.left, red.right),
+                "claim_id": claim_id(red.left, red.right),
                 "rank": rank,
                 "jaccard": red.jaccard,
                 "support": red.support,

@@ -102,14 +102,13 @@ def test_records_round_trip_from_what_a_run_actually_writes(tmp_path):
             right_extent=right,
         )
     ]
+    records = as_records(found, "proj.data.communities", RESOLVED, "entity_id")
     written = tmp_path / "findings.jsonl"
-    written.write_text(
-        "\n".join(
-            json.dumps(r) for r in as_records(found, "proj.data.communities", RESOLVED, "entity_id")
-        )
-    )
+    written.write_text("\n".join(json.dumps(r) for r in records))
 
     text = digest(read_findings(str(written)))
+    assert records[0]["finding_id"]
+    assert records[0]["claim_id"]
     assert "SELECT entity_id FROM `proj.data.communities` WHERE `census_income` >= 21000.0;" in text
     assert "support 1 of 4" in text
 
