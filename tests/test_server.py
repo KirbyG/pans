@@ -10,6 +10,7 @@ from pans.server import CAVEAT, TOOL_LIMIT, build, qualify
 # are the demo run's top finding, which #33 establishes is a coincidence.
 ROW = {
     "finding_id": "006399b3b3d21550",
+    "claim_id": "cbeb2e5e5ce8016b",
     "run": "492c1d00-bee3-4690-9573-8c13316dd3db",
     "source": "spile-372020.uploads.sub_492c1d00bee3469095738c13316dd3db",
     "rank": 1,
@@ -32,6 +33,20 @@ ROW = {
     "min_support_entities": 20,
     "min_uncovered": "0.5",
     "resolved_parameters": {"coarse_cuts": "48"},
+    "also_found_in": [
+        {
+            "run": "492c1d00-bee3-4690-9573-8c13316dd3db",
+            "source": "spile-372020.uploads.sub_492c1d00bee3469095738c13316dd3db",
+            "jaccard": 1.0,
+            "support": 42,
+        },
+        {
+            "run": "84d4a491-3d6e-4ee4-99bb-0f64e5794358",
+            "source": "spile-372020.uploads.sub_84d4a4913d6e4ee499bb0f64e5794358",
+            "jaccard": 1.0,
+            "support": 42,
+        },
+    ],
 }
 
 
@@ -55,6 +70,10 @@ def test_the_tools_are_exactly_the_read_only_four():
     assert set(tools()) == {"search_findings", "get_finding", "list_runs", "get_run"}
 
 
+def test_the_server_reports_its_package_version():
+    assert build().version
+
+
 def test_every_tool_is_annotated_read_only():
     for name, tool in tools().items():
         assert tool.annotations is not None, name
@@ -76,6 +95,12 @@ def test_no_tool_takes_a_table_and_returns_rows_from_it():
 def test_every_finding_carries_the_provenance_that_qualifies_it():
     """A tool result is what the model knows, so #30 lists what must be in it."""
     finding = qualify(ROW)
+    assert finding["finding_id"] == ROW["finding_id"]
+    assert finding["claim_id"] == ROW["claim_id"]
+    assert finding["also_found_in"] == {
+        "runs": 1,
+        "run_ids": ["84d4a491-3d6e-4ee4-99bb-0f64e5794358"],
+    }
     assert finding["statistics"]["jaccard"] == 1.0
     assert finding["statistics"]["support"] == 42
     assert finding["statistics"]["contingency"] == {

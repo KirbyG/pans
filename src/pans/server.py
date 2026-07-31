@@ -76,7 +76,9 @@ def qualify(row: dict) -> dict:
     The statement is assembled here rather than left to the caller because a
     predicate without its table is the thing this is trying not to hand over.
     `key` is `*` when the run identified no entity column -- a wider result
-    still runs, and a guessed column name does not.
+    still runs, and a guessed column name does not. `finding_id` is the citable
+    id for this claim over this table; `claim_id` is the source-free id search
+    uses to keep repeated uploads from filling a result list with one fact.
     """
     rows = row.get("source_rows") or 0
     support = row.get("support") or 0
@@ -86,9 +88,17 @@ def qualify(row: dict) -> dict:
     expected = support / (2 * rows - support) if rows and 2 * rows > support else None
     key = row.get("key") or "*"
     source = row.get("source", "")
+    found_elsewhere = [
+        dict(entry)
+        for entry in (row.get("also_found_in") or ())
+        if dict(entry).get("run") != row.get("run")
+    ]
+    alternate_runs = sorted({entry.get("run") for entry in found_elsewhere if entry.get("run")})
 
     return {
         "finding_id": row.get("finding_id"),
+        "claim_id": row.get("claim_id"),
+        "also_found_in": {"runs": len(alternate_runs), "run_ids": alternate_runs},
         "left": {
             "sql": row.get("left_sql"),
             "columns": list(row.get("left_columns") or ()),
@@ -139,8 +149,11 @@ def build():
     from mcp.server import MCPServer
     from mcp.types import ToolAnnotations
 
+    from pans.mining import pans_version
+
     server = MCPServer(
         name="pans",
+        version=pans_version(),
         instructions=(
             "Search redescriptions mined from tabular data: pairs of different SQL WHERE "
             "clauses that select nearly the same rows. Use them as hypotheses about a "
