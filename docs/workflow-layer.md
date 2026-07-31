@@ -176,6 +176,53 @@ for s in identity.subjects(email='<address>', client_ip='<ip>', visitor=''):
 Enforcement is off unless `REQUIRE_ENTITLEMENT` is set, so the endpoint gives
 away every run until it is turned on.
 
+## Payments
+
+Stripe hosts the payment page, so the service holds no card detail. What it
+holds is the mapping from a completed checkout back to a ledger subject, carried
+in the session's metadata as a digest.
+
+Nothing is offered for sale until `STRIPE_SECRET_KEY` and `STRIPE_PRICE_ID` are
+both set; a 402 then goes out with `checkout_url: null` rather than a link that
+fails. `STRIPE_WEBHOOK_SECRET` has no default at all — unset refuses events
+rather than trusting them, because the signature is the only thing between
+`/webhook/stripe` and anyone who can reach it minting runs.
+
+Deliver events to a local service without exposing it, using Stripe's own
+listener, which prints the signing secret it is using:
+
+```bash
+stripe listen --forward-to http://127.0.0.1:8099/webhook/stripe
+stripe trigger checkout.session.completed
+```
+
+A trigger produces a session with no metadata, so it credits nothing and logs
+that it named no subject. To exercise the credit, create a session the way the
+service does and pay it with a test card:
+
+```bash
+stripe checkout sessions create --mode=payment \
+  --line-items "price=$STRIPE_PRICE_ID,quantity=1" \
+  --success-url https://example.com/paid --cancel-url https://example.com/ \
+  --metadata "spile_subject_kind=email,spile_subject_digest=<digest>,spile_runs=1"
+```
+
+The digest comes from the subject derivation above. What the ledger recorded:
+
+```bash
+gcloud firestore documents get "entitlements/email:<digest>" --project=spile-372020 2>/dev/null \
+  || services/ingress/.venv/bin/python -c "
+from google.cloud import firestore
+d = firestore.Client(project='spile-372020').collection('entitlements').document('email:<digest>').get()
+print(d.to_dict())"
+```
+
+A payment is credited at most once however often it is reported: the guard
+document in `payments/<event_id>` and the credit are written in one transaction,
+so a redelivery finds the guard and returns `credited: false` with a 200. That
+200 matters — reporting a redelivery as a failure teaches Stripe to keep sending
+it.
+
 ## Publishing the library
 
 `uv build`, then upload with the credentials in the environment so the token is
