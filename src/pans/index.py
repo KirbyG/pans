@@ -51,6 +51,7 @@ RUN_FROM_PREFIX = re.compile(r"jobs/([^/]+)/")
 # nothing at all -- and this table is the surface something else searches.
 FINDINGS_SCHEMA = [
     ("finding_id", "STRING", "REQUIRED"),
+    ("claim_id", "STRING", "REQUIRED"),
     ("run", "STRING", "REQUIRED"),
     ("source", "STRING", "REQUIRED"),
     ("rank", "INTEGER", "NULLABLE"),
@@ -71,6 +72,7 @@ RUNS_SCHEMA = [
     ("run", "STRING", "REQUIRED"),
     ("source", "STRING", "NULLABLE"),
     ("rows", "INTEGER", "NULLABLE"),
+    ("table_fingerprint", "STRING", "NULLABLE"),
     ("key", "STRING", "NULLABLE"),
     ("outcome", "STRING", "NULLABLE"),
     ("error", "STRING", "NULLABLE"),
@@ -108,7 +110,7 @@ def finding_rows(run: str, records: Sequence[Mapping], source: str = "") -> list
     the id is derivable from what those records do carry -- which is the reason
     the parser in that module exists.
     """
-    from pans.identity import finding_id_from_sql
+    from pans.identity import claim_id_from_sql, finding_id_from_sql
 
     rows = []
     for record in records:
@@ -116,9 +118,12 @@ def finding_rows(run: str, records: Sequence[Mapping], source: str = "") -> list
         identifier = record.get("finding_id") or finding_id_from_sql(
             table, record.get("left_sql", ""), record.get("right_sql", "")
         )
+        left_sql, right_sql = record.get("left_sql", ""), record.get("right_sql", "")
+        claim_identifier = record.get("claim_id") or claim_id_from_sql(left_sql, right_sql)
         rows.append(
             {
                 "finding_id": identifier,
+                "claim_id": claim_identifier,
                 "run": run,
                 "source": table,
                 "rank": _integer(record.get("rank")),
@@ -145,19 +150,28 @@ def run_row(run: str, status: Mapping) -> dict:
     a row: what has been mined is a different question from what was found.
     """
     parameters = status.get("resolved_parameters") or {}
+    from pans.identity import table_fingerprint
+
+    left_columns = list(status.get("left_columns") or ())
+    right_columns = list(status.get("right_columns") or ())
+    unassigned_columns = list(status.get("unassigned_columns") or ())
+    source_rows = _integer(status.get("rows"))
     row = {
         "run": run,
         "source": status.get("source"),
-        "rows": _integer(status.get("rows")),
+        "rows": source_rows,
+        "table_fingerprint": table_fingerprint(
+            [*left_columns, *right_columns, *unassigned_columns], source_rows
+        ),
         "key": status.get("key"),
         "outcome": status.get("outcome"),
         "error": status.get("error"),
         "findings": _integer(status.get("findings")),
         "written": status.get("written"),
         "elapsed_seconds": _number(status.get("elapsed_seconds")),
-        "left_columns": list(status.get("left_columns") or ()),
-        "right_columns": list(status.get("right_columns") or ()),
-        "unassigned_columns": list(status.get("unassigned_columns") or ()),
+        "left_columns": left_columns,
+        "right_columns": right_columns,
+        "unassigned_columns": unassigned_columns,
         "resolved_parameters": json.dumps(parameters, sort_keys=True) if parameters else None,
     }
     row.update({name: parameters.get(name) for name in LIFTED})
@@ -262,10 +276,10 @@ def backfill(prefix: str = FINDINGS_PREFIX, storage_client=None, bigquery_client
 # is what makes provenance a property of the query rather than of the caller
 # remembering to ask for it.
 PROVENANCE = """
-    f.finding_id, f.run, f.source, f.rank, f.jaccard, f.support,
+    f.finding_id, f.claim_id, f.run, f.source, f.rank, f.jaccard, f.support,
     f.left_only, f.right_only, f.both, f.neither,
     f.left_sql, f.right_sql, f.left_columns, f.right_columns, f.attribute_disjoint,
-    r.key, r.rows AS source_rows, r.engine, r.pans_version,
+    r.key, r.rows AS source_rows, r.table_fingerprint, r.engine, r.pans_version,
     r.min_support, r.min_support_entities, r.min_uncovered, r.resolved_parameters
 """
 
@@ -305,6 +319,28 @@ def search(
     corroboration. Deduplication is one of the four things a stable id was for
     (#32); `get_finding` is where the individual occurrences remain visible.
 
+    One row per claim and table shape, too, because `finding_id` carries the
+    source and the same CSV uploaded twice is two sources. Measured over the
+    index on 2026-07-31 (2,339 findings, 34 runs): the strongest 25 under
+    `finding_id` contain 18 distinct predicate pairs and 13 distinct
+    column-set pairs, the repetition being eight uploads of one periodic table
+    that each rediscover `NumberofProtons <= 42.0` against
+    `SpecificHeat >= 0.248` at Jaccard 1.0. Partitioning on `claim_id` and the
+    table fingerprint instead returns 25 distinct predicate pairs and 25
+    distinct column-set pairs; corpus-wide it collapses 1,902 finding ids to
+    1,549 keys. `notebooks/index-redundancy.ipynb` is where those were counted.
+
+    The fingerprint is what keeps the collapse to re-uploads of one file: two
+    unrelated customers can both have an `age` column cut at 30, and merging
+    those would be claiming their tables are one table.
+
+    This does not make a result list 25 *distinct* findings, and the same
+    notebook measures the gap. On run `ee613da5` all 25 returned findings share
+    an extent -- every one of the 300 pairs overlaps above 0.8, median pairwise
+    Jaccard 0.933 -- so collapsing at 0.9 leaves one. Extent overlap is the
+    redundancy `README.md` assigns to the miner, and no digest over written SQL
+    reaches it.
+
     Two filters default to on because `docs/architecture.md` puts anything
     mechanically enforceable below the interpretive layer, "where it cannot be
     reasoned away by something generating explanations":
@@ -325,7 +361,11 @@ def search(
 
     client = client or bigquery.Client()
     statement = f"""
-        SELECT {PROVENANCE}
+        SELECT {PROVENANCE},
+               ARRAY_AGG(STRUCT(
+                   f.run AS run, f.source AS source,
+                   f.jaccard AS jaccard, f.support AS support
+               )) OVER (PARTITION BY f.claim_id, r.table_fingerprint) AS also_found_in
         FROM `{FINDINGS_TABLE}` f
         JOIN `{RUNS_TABLE}` r USING (run)
         WHERE f.jaccard >= @min_jaccard
@@ -336,7 +376,8 @@ def search(
           AND (NOT @attribute_disjoint_only OR f.attribute_disjoint)
           AND (NOT @respect_run_floor OR f.support >= IFNULL(r.min_support_entities, 0))
         QUALIFY ROW_NUMBER() OVER (
-            PARTITION BY f.finding_id ORDER BY f.jaccard DESC, f.support DESC, f.rank
+            PARTITION BY f.claim_id, r.table_fingerprint
+            ORDER BY f.jaccard DESC, f.support DESC, f.rank
         ) = 1
         ORDER BY f.jaccard DESC, f.support DESC
         LIMIT @limit

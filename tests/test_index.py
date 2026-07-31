@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from pans.identity import finding_id_from_sql
+from pans.identity import claim_id_from_sql, finding_id_from_sql, table_fingerprint
 from pans.index import (
     FINDINGS_SCHEMA,
     RUNS_SCHEMA,
@@ -71,11 +71,15 @@ def test_a_finding_without_an_id_gets_one_from_its_sql():
     corpus is in that state."""
     (row,) = finding_rows(RUN, [RECORD])
     assert row["finding_id"] == finding_id_from_sql(TABLE, RECORD["left_sql"], RECORD["right_sql"])
+    assert row["claim_id"] == claim_id_from_sql(RECORD["left_sql"], RECORD["right_sql"])
 
 
 def test_an_id_already_on_the_record_is_kept_rather_than_recomputed():
-    (row,) = finding_rows(RUN, [{**RECORD, "finding_id": "deadbeefdeadbeef"}])
+    (row,) = finding_rows(
+        RUN, [{**RECORD, "finding_id": "deadbeefdeadbeef", "claim_id": "feedfacefeedface"}]
+    )
     assert row["finding_id"] == "deadbeefdeadbeef"
+    assert row["claim_id"] == "feedfacefeedface"
 
 
 def test_a_finding_row_carries_the_run_and_the_table_it_was_mined_from():
@@ -97,6 +101,13 @@ def test_the_parameters_that_decide_what_counted_are_lifted_into_columns():
     assert row["min_support"] == "0.02"
     assert row["min_support_entities"] == 20
     assert row["max_support_entities"] == 59
+
+
+def test_a_run_row_carries_a_fingerprint_of_the_table_shape():
+    row = run_row(RUN, STATUS)
+    assert row["table_fingerprint"] == table_fingerprint(
+        ["NumberofProtons", "SpecificHeat", "Density"], 118
+    )
 
 
 def test_a_run_that_failed_still_gets_a_row():
@@ -123,12 +134,13 @@ def test_the_indexed_columns_are_a_fixed_reviewed_list():
     the customer's table (#24). Adding a column here is the moment that could
     stop being true, so the list is asserted rather than described."""
     assert row_names(FINDINGS_SCHEMA) == {
-        "finding_id", "run", "source", "rank", "jaccard", "support",
+        "finding_id", "claim_id", "run", "source", "rank", "jaccard", "support",
         "left_only", "right_only", "both", "neither",
         "left_sql", "right_sql", "left_columns", "right_columns", "attribute_disjoint",
     }  # fmt: skip
     assert row_names(RUNS_SCHEMA) == {
-        "run", "source", "rows", "key", "outcome", "error", "findings", "written",
+        "run", "source", "rows", "table_fingerprint", "key", "outcome", "error",
+        "findings", "written",
         "elapsed_seconds", "left_columns", "right_columns", "unassigned_columns",
         "engine", "pans_version", "min_support", "min_support_entities",
         "min_uncovered", "max_support_entities", "resolved_parameters",
