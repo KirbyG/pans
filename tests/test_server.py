@@ -88,9 +88,21 @@ def test_no_tool_takes_a_table_and_returns_rows_from_it():
     """The raw layer is not reachable through this (#24). `source` narrows a
     search to findings already mined from a table; nothing accepts a table to
     read, a query to run, or a row count to fetch."""
+    forbidden = {
+        "all_runs",
+        "include_private",
+        "private",
+        "public",
+        "read_private",
+        "sql",
+        "table",
+        "select",
+        "where",
+        "columns",
+    }
     for name, tool in tools().items():
         arguments = set(tool.input_schema.get("properties", {}))
-        assert not arguments & {"sql", "table", "select", "where", "columns"}, name
+        assert not arguments & forbidden, name
     assert not hasattr(server, "read_columns")
     assert not hasattr(server, "read_membership")
 
@@ -218,6 +230,16 @@ def test_a_missing_finding_says_so_rather_than_returning_an_empty_finding(monkey
     result = invoke("get_finding", {"finding_id": "0000000000000000"})
     assert result["found_by"] == []
     assert "no finding" in result["error"]
+
+
+def test_a_private_run_reports_exactly_like_an_unknown_run(monkeypatch):
+    monkeypatch.setattr(index, "get_run", lambda run: None)
+
+    private = invoke("get_run", {"run": "private-run"})
+    unknown = invoke("get_run", {"run": "unknown-run"})
+
+    assert private == {"run": "private-run", "error": "no run with that id"}
+    assert unknown == {"run": "unknown-run", "error": "no run with that id"}
 
 
 def test_get_finding_returns_one_entry_per_run_that_found_it(monkeypatch):

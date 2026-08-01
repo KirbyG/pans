@@ -39,6 +39,13 @@ findings does not license indexing the rows behind them. The column lists are
 asserted in `tests/test_index.py` rather than described here, because adding a
 column is the moment that could stop being true.
 
+The index may hold every run, public or private. Serving is narrower: a run is
+private unless it is positively known to be public, either by `public: true` in
+the run status or by an exact source-table allowlist in `pans.index`. The server
+serves only public runs and findings from public runs. A private run is reported
+exactly like a missing run: `get_run` returns no row for either, and findings
+that exist only in private runs are not searchable or fetchable.
+
 When findings are copied into the derived index, their `left_sql` and
 `right_sql` clauses are parsed and re-rendered with quoted identifiers. The
 JSONL in the bucket is the original artifact and is not changed. Measured on

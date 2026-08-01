@@ -9,6 +9,11 @@ The findings are already relational -- flat, typed, and the same shape every
 time -- so this puts them in a table beside the tables they were mined from,
 where the joins that answer interesting questions live.
 
+The index may hold private runs, because `backfill` and `write` mirror the
+bucket. Reads fail closed: a run is served only when its status says
+`public: true` or its source table is in `PUBLIC_SOURCES`. Everything else is
+private, including records with no public marker.
+
 ## Two tables, because a run is an entity and a finding is an entity
 
 `resolved_parameters` is repeated on all 2,339 findings in the bucket and again
@@ -46,6 +51,45 @@ FINDINGS_PREFIX = "gs://spile-pans-findings/jobs/"
 
 RUN_FROM_PREFIX = re.compile(r"jobs/([^/]+)/")
 
+# The public reference datasets, by exact table name. A stopgap, and readable
+# as one: it asserts at the boundary what #43 wants established at ingest, where
+# public would propagate from raw through ore to reports rather than being
+# checked on the way out.
+#
+# Whole names rather than prefixes, because a prefix is a rule about strings and
+# this is a list of tables. `sub_` names are a submission id with the dashes
+# removed, so an eight-character prefix names nothing and would silently match
+# nothing -- which fails closed, but by accident rather than by design.
+#
+# Covers 22 of the 42 indexed runs, checked 2026-07-31. The other 20 are
+# customer uploads, tables of unknown provenance, and one- and two-row test
+# submissions, and none of them is served.
+PUBLIC_SOURCES = frozenset(
+    {
+        "spile-372020.uploads.gtex_brain_peripheral",
+        "spile-372020.uploads.sub_02d35b85442d4ddf8a9d0baaeb83bbe8",
+        "spile-372020.uploads.sub_11b38126d07448a4bc866d594157f273",
+        "spile-372020.uploads.sub_34be009cb9a841d4a42867aa32f7aff0",
+        "spile-372020.uploads.sub_34ec218b88c041be98642bd6a22e583f",
+        "spile-372020.uploads.sub_36797b6a01c24cc98ac16c8d412f08c4",
+        "spile-372020.uploads.sub_492c1d00bee3469095738c13316dd3db",
+        "spile-372020.uploads.sub_575434d5cb9141f69a394a4c31686737",
+        "spile-372020.uploads.sub_582ce7e160ae46cfabcd8acd296a0dec",
+        "spile-372020.uploads.sub_61bbf31069704e84b9b8869ee7a0ac1d",
+        "spile-372020.uploads.sub_63368a4d7f0342999f20e606feb454f7",
+        "spile-372020.uploads.sub_675d5588fb274b36a44d8648311d8865",
+        "spile-372020.uploads.sub_765e2d7ea38545f28282f825e41a095a",
+        "spile-372020.uploads.sub_7f704006f7644fbcb032e8fc735fbc11",
+        "spile-372020.uploads.sub_84050730912143b49f9ab0085c3d324f",
+        "spile-372020.uploads.sub_a157d80f466942e3b09560d7464a1a98",
+        "spile-372020.uploads.sub_a2af8ade85374922a7d2a3567c65a1df",
+        "spile-372020.uploads.sub_ee613da5568e459e833019b552041756",
+        "spile-372020.uploads.sub_f05e752b23784683a7ea1fa20b869c1c",
+        "spile-372020.uploads.sub_f52ef62af8564c598fad13c46c692ac3",
+        "spile-372020.uploads.sub_f9f4f37d19eb4b06b9b30ae90a897735",
+    }
+)
+
 # Explicit rather than autodetected. A schema inferred per load drifts with
 # whatever that batch happened to contain -- a run with no findings infers
 # nothing at all -- and this table is the surface something else searches.
@@ -74,6 +118,7 @@ RUNS_SCHEMA = [
     ("run", "STRING", "REQUIRED"),
     ("source", "STRING", "NULLABLE"),
     ("rows", "INTEGER", "NULLABLE"),
+    ("public", "BOOLEAN", "NULLABLE"),
     ("table_fingerprint", "STRING", "NULLABLE"),
     ("key", "STRING", "NULLABLE"),
     ("outcome", "STRING", "NULLABLE"),
@@ -100,6 +145,13 @@ RUNS_SCHEMA = [
 
 LIFTED = ("engine", "pans_version", "min_support", "min_uncovered", "redundancy_threshold")
 LIFTED_INTEGER = ("min_support_entities", "max_support_entities")
+
+
+def public_run(status: Mapping) -> bool:
+    """Whether a run is positively known to be public."""
+    if "public" in status:
+        return bool(status.get("public"))
+    return status.get("source") in PUBLIC_SOURCES
 
 
 def row_names(schema: Sequence[tuple]) -> set[str]:
@@ -179,10 +231,12 @@ def run_row(run: str, status: Mapping) -> dict:
     right_columns = list(status.get("right_columns") or ())
     unassigned_columns = list(status.get("unassigned_columns") or ())
     source_rows = _integer(status.get("rows"))
+    source = status.get("source")
     row = {
         "run": run,
-        "source": status.get("source"),
+        "source": source,
         "rows": source_rows,
+        "public": public_run(status),
         "table_fingerprint": table_fingerprint(
             [*left_columns, *right_columns, *unassigned_columns], source_rows
         ),
@@ -395,6 +449,7 @@ def search(
         FROM `{FINDINGS_TABLE}` f
         JOIN `{RUNS_TABLE}` r USING (run)
         WHERE f.jaccard >= @min_jaccard
+          AND r.public
           AND f.support >= @min_support
           AND (@source = '' OR f.source = @source)
           AND (@run = '' OR f.run = @run)
@@ -442,6 +497,7 @@ def get_finding(finding_id: str, client=None) -> list[dict]:
         FROM `{FINDINGS_TABLE}` f
         JOIN `{RUNS_TABLE}` r USING (run)
         WHERE f.finding_id = @finding_id
+          AND r.public
         ORDER BY f.jaccard DESC
     """  # noqa: S608 - table names are module constants; the id is bound
     return _rows(
@@ -457,6 +513,7 @@ def list_runs(limit: int = 50, client=None) -> list[dict]:
     statement = f"""
         SELECT r.*, (SELECT COUNT(*) FROM `{FINDINGS_TABLE}` f WHERE f.run = r.run) AS indexed
         FROM `{RUNS_TABLE}` r
+        WHERE r.public
         ORDER BY r.findings DESC, r.run
         LIMIT @limit
     """  # noqa: S608 - table names are module constants; the limit is bound
@@ -469,7 +526,7 @@ def get_run(run: str, client=None) -> dict | None:
 
     client = client or bigquery.Client()
     statement = f"""
-        SELECT * FROM `{RUNS_TABLE}` WHERE run = @run
+        SELECT * FROM `{RUNS_TABLE}` WHERE run = @run AND public
     """  # noqa: S608 - the table name is a module constant; the run is bound
     rows = _rows(client, statement, [bigquery.ScalarQueryParameter("run", "STRING", run)])
     return rows[0] if rows else None

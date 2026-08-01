@@ -27,6 +27,11 @@ Findings and statistics, never the customer's rows (#24). No tool here takes a
 table name and returns data from it; the index it reads holds no row of any
 source table, and `test_server` asserts the tool list against that.
 
+The public-data boundary is enforced inside `pans.index`, not in these tool
+functions. A new tool that reads through the index inherits the same fail-closed
+rule instead of needing to remember a filter: private runs are indistinguishable
+from absent runs.
+
 ## Read-only
 
 There is no `submit`. Mining is a twenty-minute job, so a submit tool would
