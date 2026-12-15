@@ -153,7 +153,7 @@ def qualify(row: dict) -> dict:
     }
 
 
-def build():
+def build(*, version: str | None = None):
     """The server, with its tools registered.
 
     A function rather than module-level state so that a test can build one and
@@ -166,7 +166,7 @@ def build():
 
     server = MCPServer(
         name="pans",
-        version=pans_version(),
+        version=version if version is not None else pans_version(),
         instructions=(
             "Search redescriptions mined from tabular data: pairs of different SQL WHERE "
             "clauses that select nearly the same rows. Use them as hypotheses about a "

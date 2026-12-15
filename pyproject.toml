@@ -34,6 +34,11 @@ notebook = [
     "jupyter-mcp-tools>=0.1.4",
     "ipykernel",
     "pycrdt",
+    "pandas>=3.0.5",
+    "pyarrow>=25.0.0",
+    "h5py>=3.16.0",
+    "scipy>=1.18.0",
+    "db-dtypes>=1.7.1",
 ]
 
 [build-system]
