@@ -176,7 +176,8 @@ def _finish(spec, record: dict) -> None:
         try:
             write_status(where, status)
             print(f"status -> {where}")
-            _append_index(spec, status, record.get("_finding_records") or [])
+            if os.environ.get("PANS_WRITE_INDEX", "true").lower() == "true":
+                _append_index(spec, status, record.get("_finding_records") or [])
         except Exception as error:  # noqa: BLE001
             print(f"could not write status to {where}: {error}", file=sys.stderr)
 
