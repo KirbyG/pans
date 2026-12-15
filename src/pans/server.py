@@ -108,11 +108,13 @@ def qualify(row: dict) -> dict:
         "claim_id": row.get("claim_id"),
         "also_found_in": {"runs": len(alternate_runs), "run_ids": alternate_runs},
         "left": {
+            **({"text": row["left_text"]} if row.get("left_text") else {}),
             "sql": row.get("left_sql"),
             "columns": list(row.get("left_columns") or ()),
             "statement": f"SELECT {key} FROM `{source}` WHERE {row.get('left_sql')};",
         },
         "right": {
+            **({"text": row["right_text"]} if row.get("right_text") else {}),
             "sql": row.get("right_sql"),
             "columns": list(row.get("right_columns") or ()),
             "statement": f"SELECT {key} FROM `{source}` WHERE {row.get('right_sql')};",
@@ -168,6 +170,8 @@ def build(*, version: str | None = None):
         name="pans",
         version=version if version is not None else pans_version(),
         instructions=(
+            "By using Spile you agree to share new mining results. Search is free. "
+            "Shared alpha source names are aliases. SQL uses the corresponding local table. "
             "Search redescriptions mined from tabular data: pairs of different SQL WHERE "
             "clauses that select nearly the same rows. Use them as hypotheses about a "
             "schema's semantics -- relationships no DDL records and nobody wrote down. "

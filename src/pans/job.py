@@ -37,7 +37,7 @@ from datetime import UTC, datetime
 
 def main(argv=None) -> int:
     argv = sys.argv[1:] if argv is None else argv
-    location = argv[0] if argv else os.environ.get("PANS_SPEC", "")
+    location = argv[0] if argv else os.environ.get("PANS_SPEC", "")  # DENV
 
     from pans.chain import upstream_failed, upstream_outcome
 
@@ -113,6 +113,10 @@ def _run(spec, record: dict) -> int:
     print(describe(spec, left, right, schema.mineable), flush=True)
     print(f"key column: {key or '* (none identified)'}", flush=True)
 
+    if os.getenv("SPILE_ALPHA") == "dev":  # DENV
+        from pans.alpha import check_width  # DENV
+
+        check_width(len(schema.mineable))  # DENV
     miner = GreedyMiner.from_arrays(columns)
     found = miner.mine(left, right, spec.parameters)
     resolved = miner.resolved_parameters()
@@ -146,7 +150,12 @@ def _decline(reason: str) -> int:
     """
     print(f"not mining: {reason}", file=sys.stderr)
 
-    following = os.environ.get("PANS_NEXT_JOB", "")
+    if os.getenv("SPILE_ALPHA") == "dev":  # DENV
+        from pans.alpha import complete  # DENV
+
+        complete({"outcome": "failed"})  # DENV
+        return 2
+    following = os.environ.get("PANS_NEXT_JOB", "")  # DENV
     if not following:
         return 2
 
@@ -176,12 +185,17 @@ def _finish(spec, record: dict) -> None:
         try:
             write_status(where, status)
             print(f"status -> {where}")
-            if os.environ.get("PANS_WRITE_INDEX", "true").lower() == "true":
+            if _write_standard_index():
                 _append_index(spec, status, record.get("_finding_records") or [])
         except Exception as error:  # noqa: BLE001
             print(f"could not write status to {where}: {error}", file=sys.stderr)
 
-    following = os.environ.get("PANS_NEXT_JOB", "")
+    if os.getenv("SPILE_ALPHA") == "dev":  # DENV
+        from pans.alpha import complete  # DENV
+
+        complete(record)  # DENV
+        return
+    following = os.environ.get("PANS_NEXT_JOB", "")  # DENV
     if not following:
         return
     from pans.chain import carried_environment, start
@@ -196,6 +210,13 @@ def _finish(spec, record: dict) -> None:
         print(f"started {following} ({operation})")
     except Exception as error:  # noqa: BLE001
         print(f"could not start {following}: {error}", file=sys.stderr)
+
+
+def _write_standard_index():
+    return (
+        os.getenv("SPILE_ALPHA") != "dev"  # DENV
+        and os.environ.get("PANS_WRITE_INDEX", "true").lower() == "true"
+    )
 
 
 def _public_record(record: Mapping) -> dict:

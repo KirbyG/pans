@@ -41,12 +41,16 @@ can be dropped and made again without asking the miner for anything.
 """
 
 import json
+import os
 import re
 import sys
 from collections.abc import Iterator, Mapping, Sequence
 
-FINDINGS_TABLE = "spile-372020.results.findings"
-RUNS_TABLE = "spile-372020.results.runs"
+FINDINGS_TABLE = "spile-372020.results.findings"  # DENV
+RUNS_TABLE = "spile-372020.results.runs"  # DENV
+if os.environ.get("SPILE_ALPHA") == "dev":  # DENV
+    FINDINGS_TABLE = "spile-372020.uploads_dev.alpha_findings"  # DENV
+    RUNS_TABLE = "spile-372020.uploads_dev.alpha_runs"  # DENV
 FINDINGS_PREFIX = "gs://spile-pans-findings/jobs/"
 
 RUN_FROM_PREFIX = re.compile(r"jobs/([^/]+)/")
@@ -113,6 +117,11 @@ FINDINGS_SCHEMA = [
     ("right_columns", "STRING", "REPEATED"),
     ("attribute_disjoint", "BOOLEAN", "NULLABLE"),
 ]
+
+if os.getenv("SPILE_ALPHA") == "dev":  # DENV
+    FINDINGS_SCHEMA.extend([  # DENV
+        ("left_text", "STRING", "NULLABLE"), ("right_text", "STRING", "NULLABLE")  # DENV
+    ])
 
 RUNS_SCHEMA = [
     ("run", "STRING", "REQUIRED"),
@@ -362,6 +371,9 @@ PROVENANCE = """
     r.min_support, r.min_support_entities, r.min_uncovered, r.redundancy_threshold,
     r.resolved_parameters
 """
+
+if os.getenv("SPILE_ALPHA") == "dev":  # DENV
+    PROVENANCE += ", f.left_text, f.right_text"  # DENV
 
 # `STRPOS` rather than `LIKE`: a column called `body_longevity_yr` is full of
 # underscores, and under LIKE every one of them is a single-character wildcard.

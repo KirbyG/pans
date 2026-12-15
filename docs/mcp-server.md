@@ -109,7 +109,7 @@ interpreter that has the package installed:
 {
   "mcpServers": {
     "pans": {
-      "command": "/Users/kirbygordon/Code/spile/pans/.venv/bin/python",
+      "command": "/absolute/path/to/spile/pans/.venv/bin/python",
       "args": ["-m", "pans.server"]
     }
   }

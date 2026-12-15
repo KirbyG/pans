@@ -155,7 +155,7 @@ def _block(label: str, note: str, columns: Sequence[str]) -> list[str]:
 
 def main(argv=None) -> int:
     argv = sys.argv[1:] if argv is None else argv
-    location = argv[0] if argv else os.environ.get("PANS_SPEC", "")
+    location = argv[0] if argv else os.environ.get("PANS_SPEC", "")  # DENV
     if not location:
         print("usage: pans.check <spec.yaml>, or set PANS_SPEC", file=sys.stderr)
         return 2
